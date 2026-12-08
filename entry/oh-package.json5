@@ -1,0 +1,9 @@
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "记账本主模块",
+  "main": "",
+  "author": "shuyouliu",
+  "license": "Apache-2.0",
+  "dependencies": {}
+}

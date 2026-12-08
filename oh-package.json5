@@ -1,0 +1,11 @@
+{
+  "modelVersion": "5.0.5",
+  "name": "ledger",
+  "version": "1.0.0",
+  "description": "极简记账本：一行输入即入账，按分类和按月统计",
+  "main": "",
+  "author": "shuyouliu",
+  "license": "Apache-2.0",
+  "dependencies": {},
+  "devDependencies": {}
+}
