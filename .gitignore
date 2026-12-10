@@ -11,3 +11,21 @@ node_modules/
 local.properties
 *.log
 .DS_Store
+
+# 签名材料：私钥库 / 证书 / Profile / 口令，禁止入库
+/.sign/
+
+# 本地备份与配置回滚
+*.bak
+*.bak-*
+
+# 临时截图、草稿与本地工具脚本
+.tmp_*
+1.png
+tu/
+scripts/
+privacy_paste.txt
+
+# 本地账目导出与开发备忘
+*备份-*.json
+发布准备备忘.md

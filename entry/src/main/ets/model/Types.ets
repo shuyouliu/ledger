@@ -1,12 +1,33 @@
+/** 合伙人标识：动态成员 id（旧数据兼容 'A'/'B'） */
+export type Member = string;
+
+/** 流水类型：普通支出、普通收入、出资投入、内部转账 */
+export type EntryKind = 'expense' | 'income' | 'capital' | 'transfer';
+
+/** 首页视角：'ALL' 或某个成员 id */
+export type ViewScope = string;
+
+/** 全部账目的视角标识 */
+export const SCOPE_ALL: string = 'ALL';
+
+/** 合伙人：稳定 id + 显示名 */
+export interface MemberInfo {
+  id: string;
+  name: string;
+}
+
 /**
  * 一条账目。金额一律用「分」存整数，避免浮点误差。
  */
 export interface Entry {
   id: number;    // 递增编号，唯一
-  cents: number; // 正数=收入，负数=支出
+  cents: number; // 正数=收入/转入，负数=支出/转出
   cat: string;   // 分类名，来自 categories
   note: string;  // 备注，可空，可含空格
   ts: number;    // 发生时间（毫秒时间戳）
+  member: Member;   // 归属/转出合伙人 id
+  kind: EntryKind;  // 流水类型
+  toMember?: Member; // 转账：转入合伙人 id；非转账为空串
 }
 
 /**
@@ -15,8 +36,12 @@ export interface Entry {
 export interface LedgerData {
   version: number;
   categories: string[];
+  members: MemberInfo[];
   entries: Entry[];
+  accounts: Account[];
   nextId: number;
+  /** 用户是否已同意隐私政策，首次启动前为 false/缺省 */
+  privacyAgreed?: boolean;
 }
 
 /** 某个分类的汇总 */
@@ -32,4 +57,55 @@ export interface PeriodSum {
   income: number;  // 分
   expense: number; // 分，正数
   count: number;
+}
+
+/** 一段账目的支出概览指标（单位：分） */
+export interface PeriodStats {
+  expenseCount: number;   // 支出笔数
+  incomeCount: number;    // 收入笔数
+  avgExpense: number;     // 平均每笔支出
+  dailyAvg: number;       // 日均支出（按有账天数）
+  maxExpense: number;     // 最大单笔支出（正数，0=无支出）
+  expenseDays: number;     // 有支出的天数
+}
+
+/** 单月收支趋势点 */
+export interface MonthTrend {
+  month: string;
+  income: number;  // 分
+  expense: number;  // 分，正数
+}
+
+/** 导出结果：JSON / CSV 文件名 */
+export interface ExportResult {
+  json: string;
+  csv: string;
+}
+
+/** 按年度汇总 */
+export interface YearSum {
+  year: string;
+  income: number;  // 分
+  expense: number; // 分，正数
+  net: number;     // 分，收入-支出
+  count: number;
+}
+
+/** 账号状态变更历史一条 */
+export interface AccountLog {
+  ts: number;        // 时间戳
+  action: string;    // 新建 / 卖出 / 退回
+  note: string;      // 变更备注
+  sold: boolean;     // 变更后是否已卖出
+}
+
+/** 一条账号信息 */
+export interface Account {
+  id: number;
+  account: string;   // 账号
+  password: string;  // 密码
+  note: string;      // 备注
+  sold: boolean;     // 卖状态：true=已卖(是) false=未卖(否)
+  createdAt: number;
+  logs: AccountLog[];
 }

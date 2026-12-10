@@ -1,7 +1,31 @@
-import { CatSum, Entry, PeriodSum } from './Types';
+import { CatSum, Entry, MonthTrend, PeriodStats, PeriodSum, ViewScope, YearSum } from './Types';
 import { monthKey } from './Fmt';
 
-/** 一段账目的收入/支出/笔数。传空 month 表示不限月份。 */
+/** 按视角过滤：ALL 不过滤，A/B 只留对应成员 */
+export function filterScope(entries: Entry[], scope: ViewScope): Entry[] {
+  if (scope === 'ALL') {
+    return entries;
+  }
+  const out: Entry[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    if (entries[i].member === scope) {
+      out.push(entries[i]);
+    }
+  }
+  return out;
+}
+
+/** 备用金净额：全部条目 cents 求和，含出资与转账（单位：分） */
+export function netBalance(entries: Entry[]): number {
+  let net: number = 0;
+  for (let i = 0; i < entries.length; i++) {
+    net += entries[i].cents;
+  }
+  return net;
+}
+
+/** 一段账目的收入/支出/笔数。传空 month 表示不限月份。
+ *  口径：只统计普通收入(income)与普通支出(expense)；出资(capital)、转账(transfer)不计入收支。 */
 export function sumPeriod(entries: Entry[], month: string): PeriodSum {
   const out: PeriodSum = { income: 0, expense: 0, count: 0 };
   for (let i = 0; i < entries.length; i++) {
@@ -10,9 +34,9 @@ export function sumPeriod(entries: Entry[], month: string): PeriodSum {
       continue;
     }
     out.count++;
-    if (e.cents >= 0) {
+    if (e.kind === 'income' && e.cents >= 0) {
       out.income += e.cents;
-    } else {
+    } else if (e.kind === 'expense' && e.cents < 0) {
       out.expense += -e.cents;
     }
   }
@@ -37,9 +61,9 @@ export function sumByCategory(entries: Entry[], month: string): CatSum[] {
       map.set(key, s);
     }
     s.count++;
-    if (e.cents >= 0) {
+    if (e.kind === 'income' && e.cents >= 0) {
       s.income += e.cents;
-    } else {
+    } else if (e.kind === 'expense' && e.cents < 0) {
       s.expense += -e.cents;
     }
   }
@@ -108,5 +132,136 @@ export function entriesOfCategory(entries: Entry[], cat: string, month: string):
       out.push(e);
     }
   }
+  return out;
+}
+
+/** "2026-12" -> 当月 1 日 00:00 时间戳 */
+function monthStartByKey(month: string): number {
+  const m: RegExpExecArray | null = /^(\d{4})-(\d{2})$/.exec(month);
+  if (m === null) {
+    return 0;
+  }
+  return new Date(Number.parseInt(m[1]), Number.parseInt(m[2]) - 1, 1, 0, 0, 0, 0).getTime();
+}
+
+/** 指定月份之前所有记录的净额（期初余额，单位：分） */
+export function openingBalance(entries: Entry[], month: string): number {
+  const start: number = monthStartByKey(month);
+  let net: number = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const e: Entry = entries[i];
+    if (start > 0 && e.ts < start) {
+      net += e.cents;
+    }
+  }
+  return net;
+}
+
+/** 取指定月份的明细；month 为空表示全部 */
+export function entriesOfMonth(entries: Entry[], month: string): Entry[] {
+  const out: Entry[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    const e: Entry = entries[i];
+    if (month.length === 0 || monthKey(e.ts) === month) {
+      out.push(e);
+    }
+  }
+  return out;
+}
+
+/** 按年度汇总（新的年份在前） */
+export function sumByYear(entries: Entry[]): YearSum[] {
+  const map: Map<string, YearSum> = new Map<string, YearSum>();
+  for (let i = 0; i < entries.length; i++) {
+    const e: Entry = entries[i];
+    const y: string = new Date(e.ts).getFullYear().toString();
+    let s: YearSum | undefined = map.get(y);
+    if (s === undefined) {
+      s = { year: y, income: 0, expense: 0, net: 0, count: 0 };
+      map.set(y, s);
+    }
+    s.count++;
+    if (e.kind === 'income' && e.cents >= 0) {
+      s.income += e.cents;
+    } else if (e.kind === 'expense' && e.cents < 0) {
+      s.expense += -e.cents;
+    }
+    s.net += e.cents;
+  }
+  const out: YearSum[] = [];
+  map.forEach((v: YearSum) => {
+    out.push(v);
+  });
+  out.sort((a: YearSum, b: YearSum): number => b.year.localeCompare(a.year));
+  return out;
+}
+
+/** 一段账目的支出概览：平均每笔、日均、最大单笔、有支出天数 */
+export function periodStats(entries: Entry[], month: string): PeriodStats {
+  let expenseCount: number = 0;
+  let incomeCount: number = 0;
+  let expenseTotal: number = 0;
+  let maxExpense: number = 0;
+  const days: Map<string, number> = new Map<string, number>();
+  for (let i = 0; i < entries.length; i++) {
+    const e: Entry = entries[i];
+    if (month.length > 0 && monthKey(e.ts) !== month) {
+      continue;
+    }
+    if (e.kind === 'income' && e.cents >= 0) {
+      incomeCount++;
+    } else if (e.kind === 'expense' && e.cents < 0) {
+      expenseCount++;
+      const abs: number = -e.cents;
+      expenseTotal += abs;
+      if (abs > maxExpense) {
+        maxExpense = abs;
+      }
+      const dayKey: string = new Date(e.ts).toDateString();
+      if (!days.has(dayKey)) {
+        days.set(dayKey, 1);
+      }
+    }
+  }
+  const expenseDays: number = days.size;
+  return {
+    expenseCount,
+    incomeCount,
+    avgExpense: expenseCount > 0 ? Math.round(expenseTotal / expenseCount) : 0,
+    dailyAvg: expenseDays > 0 ? Math.round(expenseTotal / expenseDays) : 0,
+    maxExpense,
+    expenseDays
+  };
+}
+
+/** 最近 n 个月的收支趋势（旧月在前，新月在后），无账月份补 0 */
+export function monthlyTrend(entries: Entry[], n: number): MonthTrend[] {
+  const keys: string[] = [];
+  let cur: string = monthKey(Date.now());
+  for (let i = 0; i < n; i++) {
+    keys.unshift(cur);
+    cur = shiftMonth(cur, -1);
+  }
+  const map: Map<string, MonthTrend> = new Map<string, MonthTrend>();
+  for (let i = 0; i < keys.length; i++) {
+    map.set(keys[i], { month: keys[i], income: 0, expense: 0 });
+  }
+  for (let i = 0; i < entries.length; i++) {
+    const e: Entry = entries[i];
+    const k: string = monthKey(e.ts);
+    const s: MonthTrend | undefined = map.get(k);
+    if (s === undefined) {
+      continue;
+    }
+    if (e.kind === 'income' && e.cents >= 0) {
+      s.income += e.cents;
+    } else if (e.kind === 'expense' && e.cents < 0) {
+      s.expense += -e.cents;
+    }
+  }
+  const out: MonthTrend[] = [];
+  map.forEach((v: MonthTrend) => {
+    out.push(v);
+  });
   return out;
 }
