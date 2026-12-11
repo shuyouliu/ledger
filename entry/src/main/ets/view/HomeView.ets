@@ -25,6 +25,8 @@ export struct HomeView {
   @Link cats: string[];
   @Link members: MemberInfo[];
   @Prop scope: ViewScope = SCOPE_ALL;
+  /** 数据版本号：父级数据变化后自增，触发本页重算 */
+  @Prop dataTick: number = 0;
   onScope: (v: ViewScope) => void = () => {
   };
   @State input: string = '';
@@ -35,6 +37,9 @@ export struct HomeView {
   @State toMember: Member = '';
   @State entryKind: EntryKind = 'expense';
   onEdit: (e: Entry) => void = () => {
+  };
+  /** 本地账目变更后通知父级刷新数据版本号 */
+  onDataChanged: () => void = () => {
   };
 
   aboutToAppear(): void {
@@ -120,6 +125,7 @@ export struct HomeView {
       Store.add(r.cents, this.selectedCat, r.note, Date.now(), mOut, this.entryKind, '');
     }
     this.entries = Store.all().slice();
+    this.onDataChanged();
     this.input = '';
     this.hint = '';
   }
@@ -127,6 +133,7 @@ export struct HomeView {
   private removeEntry(e: Entry): void {
     Store.remove(e.id);
     this.entries = Store.all().slice();
+    this.onDataChanged();
   }
 
   private kindLabel(k: EntryKind): string {

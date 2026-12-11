@@ -16,6 +16,8 @@ export struct StatsView {
   @Link entries: Entry[];
   @Link members: MemberInfo[];
   @Prop scope: ViewScope = '';
+  /** 数据版本号：父级数据变化后自增，触发本页重算 */
+  @Prop dataTick: number = 0;
   onScope: (v: ViewScope) => void = () => {
   };
   @State month: string = monthKey(Date.now()); // 空字符串表示「全部」

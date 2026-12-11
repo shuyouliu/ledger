@@ -1,4 +1,3 @@
-import { common } from '@kit.AbilityKit';
 import { Store } from '../model/Store';
 import { Entry, MemberInfo, SCOPE_ALL, ViewScope } from '../model/Types';
 import { HomeView } from '../view/HomeView';
@@ -24,28 +23,28 @@ struct Index {
   @State sheetKind: number = 0;
   @State draft: Entry = { id: 0, cents: 0, cat: '', note: '', ts: 0, member: 'A', kind: 'expense', toMember: '' };
   @State isNew: boolean = false;
-  @State agreed: boolean = false;
+  /** 数据版本号：每次账目/分类/成员变化自增，下发给各子页面强制重算 */
+  @State dataTick: number = 0;
 
   aboutToAppear(): void {
     Store.init(getContext(this));
-    this.agreed = Store.isPrivacyAgreed();
     if (Store.presetSampleOnEmpty()) {
       Store.fillSampleData();
     }
-    this.entries = Store.all().slice();
-    this.cats = Store.categories().slice();
-    this.members = Store.members().slice();
+    this.refreshData();
     this.scope = Store.defaultMemberId();
   }
 
-  private agreeAndEnter(): void {
-    Store.agreePrivacy();
-    this.agreed = true;
-  }
-
-  private exitApp(): void {
-    const ctx = getContext(this) as common.UIAbilityContext;
-    ctx.terminateSelf();
+  /** 从数据层重拉全量数据并自增版本号，驱动各页面刷新 */
+  private refreshData(): void {
+    this.entries = Store.all().slice();
+    this.cats = Store.categories().slice();
+    this.members = Store.members().slice();
+    const ids: string[] = Store.members().map((m) => m.id);
+    if (ids.indexOf(this.scope) < 0) {
+      this.scope = ids.length > 0 ? ids[0] : SCOPE_ALL;
+    }
+    this.dataTick++;
   }
 
   private openEdit(e: Entry): void {
@@ -60,8 +59,7 @@ struct Index {
     } else {
       Store.update(e);
     }
-    this.entries = Store.all().slice();
-    this.cats = Store.categories().slice();
+    this.refreshData();
     this.sheetKind = 0;
   }
 
@@ -77,56 +75,8 @@ struct Index {
     .justifyContent(FlexAlign.Center)
   }
 
-  @Builder
-  PrivacyDialog() {
-    Column() {
-      Text('隐私政策')
-        .fontSize(FONT_BIG)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(COL_TEXT)
-        .margin({ top: PAD * 2, bottom: PAD })
-
-      Scroll() {
-        Text('阿三记账本是一款纯本地记账工具。您的账目、分类、备注等全部数据仅保存在本机应用沙箱内，应用不收集、不上传、不共享任何个人信息，也不申请通讯录、定位、麦克风等敏感权限。\n\n详细规则请见《隐私政策》。点击「同意并进入」即表示您已阅读并同意该政策；若不同意，将无法使用本应用。')
-          .fontSize(FONT_BODY)
-          .fontColor(COL_SUB)
-          .lineHeight(22)
-      }
-      .layoutWeight(1)
-      .width('100%')
-      .padding({ left: PAD, right: PAD })
-
-      Column() {
-        Button('同意并进入')
-          .width('100%')
-          .height(48)
-          .backgroundColor(COL_ACCENT)
-          .fontColor(Color.White)
-          .borderRadius(RADIUS)
-          .onClick(() => this.agreeAndEnter())
-
-        Button('不同意退出')
-          .width('100%')
-          .height(48)
-          .margin({ top: 12 })
-          .backgroundColor(COL_CARD)
-          .fontColor(COL_SUB)
-          .borderRadius(RADIUS)
-          .onClick(() => this.exitApp())
-      }
-      .width('100%')
-      .padding(PAD)
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(COL_BG)
-  }
-
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      if (!this.agreed) {
-        this.PrivacyDialog();
-      } else {
       Column() {
         Tabs({ index: this.tab, barPosition: BarPosition.End }) {
           TabContent() {
@@ -135,11 +85,15 @@ struct Index {
               cats: $cats,
               members: $members,
               scope: this.scope,
+              dataTick: this.dataTick,
               onScope: (v: ViewScope) => {
                 this.scope = v;
               },
               onEdit: (e: Entry) => {
                 this.openEdit(e);
+              },
+              onDataChanged: () => {
+                this.refreshData();
               }
             })
           }
@@ -150,6 +104,7 @@ struct Index {
               entries: $entries,
               members: $members,
               scope: this.scope,
+              dataTick: this.dataTick,
               onScope: (v: ViewScope) => {
                 this.scope = v;
               }
@@ -163,6 +118,7 @@ struct Index {
               cats: $cats,
               members: $members,
               scope: this.scope,
+              dataTick: this.dataTick,
               onScope: (v: ViewScope) => {
                 this.scope = v;
               },
@@ -170,13 +126,7 @@ struct Index {
                 this.sheetKind = 2;
               },
               onDataChanged: () => {
-                this.entries = Store.all().slice();
-                this.cats = Store.categories().slice();
-                this.members = Store.members().slice();
-                const ids: string[] = Store.members().map((m) => m.id);
-                if (ids.indexOf(this.scope) < 0) {
-                  this.scope = ids.length > 0 ? ids[0] : SCOPE_ALL;
-                }
+                this.refreshData();
               }
             })
           }
@@ -224,10 +174,10 @@ struct Index {
               cats: $cats,
               onClose: () => {
                 this.sheetKind = 0;
-                this.entries = Store.all().slice();
+                this.refreshData();
               },
               onChanged: () => {
-                this.entries = Store.all().slice();
+                this.refreshData();
               }
             })
           }
@@ -235,7 +185,6 @@ struct Index {
         .width('100%')
         .height('100%')
         .backgroundColor('#55000000')
-      }
       }
     }
     .width('100%')

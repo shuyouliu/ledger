@@ -21,6 +21,8 @@ export struct MaintainView {
   @Link cats: string[];
   @Link members: MemberInfo[];
   @Prop scope: ViewScope = '';
+  /** 数据版本号：父级数据变化后自增，触发本页重算 */
+  @Prop dataTick: number = 0;
   onScope: (v: ViewScope) => void = () => {
   };
   onManageCats: () => void = () => {
