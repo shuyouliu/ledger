@@ -29,6 +29,8 @@ export struct AccountView {
   /** 多选导出模式 */
   @State selecting: boolean = false;
   @State picked: number[] = [];
+  /** 上次导入结果，常驻显示直到用户关闭或切换账目 */
+  @State importTip: string = '';
 
   aboutToAppear(): void {
     this.refresh();
@@ -40,6 +42,7 @@ export struct AccountView {
     this.picked = [];
     this.openId = -1;
     this.showAdd = false;
+    this.importTip = '';
     this.refresh();
   }
 
@@ -259,8 +262,10 @@ export struct AccountView {
     this.selecting = false;
     this.picked = [];
     this.refresh();
+    this.importTip = '导入完成：新增 ' + r.added.toString() + ' 个，跳过重复 ' +
+      r.skipped.toString() + ' 个';
     promptAction.showToast({
-      message: '导入完成：新增 ' + r.added.toString() + ' 个，跳过重复 ' + r.skipped.toString() + ' 个',
+      message: this.importTip,
       duration: 3000
     });
   }
@@ -369,6 +374,28 @@ export struct AccountView {
             .backgroundColor(COL_CARD)
             .borderRadius(RADIUS)
             .margin({ bottom: 14 })
+
+            // ---- 上次导入结果：常驻，避免一闪而过的 toast ----
+            if (this.importTip.length > 0) {
+              Row() {
+                Text(this.importTip)
+                  .fontSize(FONT_SUB)
+                  .fontColor(COL_INCOME)
+                  .layoutWeight(1)
+                Text('关闭')
+                  .fontSize(FONT_SUB)
+                  .fontColor(COL_SUB)
+                  .padding({ left: 12 })
+                  .onClick(() => {
+                    this.importTip = '';
+                  })
+              }
+              .width('100%')
+              .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+              .backgroundColor('#EAF7F0')
+              .borderRadius(RADIUS)
+              .margin({ bottom: 12 })
+            }
 
             // ---- 列表 ----
             if (this.accounts.length > 0) {
