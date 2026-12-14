@@ -133,7 +133,7 @@ struct Index {
           .tabBar(this.TabBarItem('维护', 2))
 
           TabContent() {
-            AccountView()
+            AccountView({ dataTick: this.dataTick })
           }
           .tabBar(this.TabBarItem('账号', 3))
         }

@@ -1,17 +1,24 @@
 import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { common } from '@kit.AbilityKit';
-import { fmtDateTime } from './Fmt';
-import { Account, AccountLog, Entry, EntryKind, ExportResult, LedgerData, Member, MemberInfo, SCOPE_ALL } from './Types';
+import {
+  Account, AccountLog, Book, BookInfo, BooksFile, Entry, EntryKind, LedgerData, Member, MemberInfo, SCOPE_ALL
+} from './Types';
 
 /** 首次启动时预置的分类，之后在「分类」面板里自己增删改 */
 const DEFAULT_CATS: string[] = ['餐饮', '交通', '购物', '居住', '医疗', '娱乐', '工资', '奖金', '其他'];
 
-const FILE_NAME: string = 'ledger.json';
-const BAK_NAME: string = 'ledger.bak.json';
-/** 填入示例数据前，正式账本存到这个文件，方便一键切回 */
-const SAMPLE_BAK_NAME: string = 'ledger.before-sample.json';
+/** 多账本主文件：所有账目、账号、成员、分类都在这里 */
+const BOOKS_FILE: string = 'books.json';
+const BOOKS_BAK: string = 'books.bak.json';
+/** 旧版单账本文件，启动时自动迁移成一本账目 */
+const LEGACY_FILE: string = 'ledger.json';
+const LEGACY_BAK: string = 'ledger.bak.json';
 const DATA_VERSION: number = 1;
+/** 内置示例账目的名字；重名时自动加序号 */
+const SAMPLE_BOOK_NAME: string = '示例账目';
+/** 首次启动默认账目名 */
+const DEFAULT_BOOK_NAME: string = '我的账目';
 
 /**
  * 截图阶段：空账本是否自动预置一套示例数据。
@@ -28,9 +35,9 @@ interface SampleRow {
 }
 
 /**
- * 全部数据就是一个 JSON 文件，放在应用沙箱 filesDir 下。
- * 数据量是个人记账级别（几千条封顶），整份读写足够快，
- * 也方便把文件拷出来备份 / 换机带走。
+ * 全部数据是一个 JSON 文件，放在应用沙箱 filesDir 下。
+ * 文件里装的是「多本账目」，每本自带成员、分类、流水、账号；
+ * Store.data 始终指向当前账目的数据，界面层沿用原来的读写方式。
  */
 export class Store {
   private static data: LedgerData = {
@@ -41,9 +48,12 @@ export class Store {
     accounts: [],
     nextId: 1
   };
-  private static filePath: string = '';
-  private static bakPath: string = '';
+  /** 全部账目；Store.data 与其中一本的 data 是同一个引用 */
+  private static books: Book[] = [];
+  private static curId: string = '';
   private static dir: string = '';
+  private static booksPath: string = '';
+  private static booksBakPath: string = '';
   private static ready: boolean = false;
 
   static init(ctx: common.Context): void {
@@ -51,8 +61,8 @@ export class Store {
       return;
     }
     Store.dir = ctx.filesDir;
-    Store.filePath = ctx.filesDir + '/' + FILE_NAME;
-    Store.bakPath = ctx.filesDir + '/' + BAK_NAME;
+    Store.booksPath = ctx.filesDir + '/' + BOOKS_FILE;
+    Store.booksBakPath = ctx.filesDir + '/' + BOOKS_BAK;
     Store.load();
     Store.ready = true;
   }
@@ -69,25 +79,171 @@ export class Store {
   }
 
   private static load(): void {
+    // 1) 多账本主文件
+    if (Store.loadBooksFile(Store.booksPath)) {
+      Store.syncCurrent();
+      return;
+    }
+    // 2) 主文件损坏时退回轮转备份
+    if (Store.loadBooksFile(Store.booksBakPath)) {
+      Store.syncCurrent();
+      Store.save();
+      return;
+    }
+    // 3) 旧版单账本迁移成一本账目，另外补一本示例账目
+    const legacy: LedgerData | null = Store.readLegacy();
+    if (legacy !== null) {
+      const first: Book = { id: Store.newBookId(), name: DEFAULT_BOOK_NAME, data: legacy };
+      const sample: Book = {
+        id: Store.newBookId(),
+        name: SAMPLE_BOOK_NAME,
+        data: Store.buildSampleData(legacy.privacyAgreed === true)
+      };
+      Store.books = [first, sample];
+      Store.curId = first.id;
+      Store.syncCurrent();
+      Store.save();
+      Store.archiveLegacy();
+      return;
+    }
+    // 4) 全新安装
+    Store.books = Store.initialBooks();
+    Store.curId = Store.books[0].id;
+    Store.syncCurrent();
+    Store.save();
+  }
+
+  /** 读多账本文件；不存在或内容不可用返回 false */
+  private static loadBooksFile(path: string): boolean {
     try {
-      if (!fileIo.accessSync(Store.filePath)) {
-        Store.data = Store.fresh();
-        Store.save();
-        return;
+      if (!fileIo.accessSync(path)) {
+        return false;
       }
-      const raw: string = Store.readText(Store.filePath);
-      Store.data = Store.sanitize(JSON.parse(raw) as LedgerData);
-    } catch (e) {
-      // 主文件损坏：尝试上一份轮转备份，都不行再按空账本处理
-      try {
-        if (fileIo.accessSync(Store.bakPath)) {
-          const bak: string = Store.readText(Store.bakPath);
-          Store.data = Store.sanitize(JSON.parse(bak) as LedgerData);
-          return;
+      const parsed: BooksFile = JSON.parse(Store.readText(path)) as BooksFile;
+      const out: Book[] | null = Store.cleanBooks(parsed);
+      if (out === null) {
+        return false;
+      }
+      Store.books = out;
+      let cur: string = out[0].id;
+      if (typeof parsed.currentId === 'string') {
+        for (let i = 0; i < out.length; i++) {
+          if (out[i].id === parsed.currentId) {
+            cur = parsed.currentId;
+          }
         }
-      } catch (e2) {
-        // 备份也坏了，落到空账本
       }
+      Store.curId = cur;
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /** 把外部 JSON 里的账目数组清洗成可用结构；全部非法返回 null */
+  private static cleanBooks(parsed: BooksFile): Book[] | null {
+    if (parsed === null || parsed === undefined || !Array.isArray(parsed.books)) {
+      return null;
+    }
+    const out: Book[] = [];
+    const ids: Set<string> = new Set<string>();
+    for (let i = 0; i < parsed.books.length; i++) {
+      const b: Book = parsed.books[i];
+      if (b === null || b === undefined) {
+        continue;
+      }
+      if (typeof b.name !== 'string' || b.name.trim().length === 0) {
+        continue;
+      }
+      let id: string = (typeof b.id === 'string' && b.id.length > 0) ? b.id : Store.newBookId();
+      while (ids.has(id)) {
+        id = Store.newBookId();
+      }
+      ids.add(id);
+      out.push({ id: id, name: b.name.trim(), data: Store.sanitize(b.data) });
+    }
+    if (out.length === 0) {
+      return null;
+    }
+    // 隐私同意标记是设备级的：任一本同意过就算整体同意
+    let agreed: boolean = false;
+    for (let i = 0; i < out.length; i++) {
+      if (out[i].data.privacyAgreed === true) {
+        agreed = true;
+      }
+    }
+    if (agreed) {
+      for (let i = 0; i < out.length; i++) {
+        out[i].data.privacyAgreed = true;
+      }
+    }
+    return out;
+  }
+
+  /** 读旧版单账本（主文件或轮转备份），都没有返回 null */
+  private static readLegacy(): LedgerData | null {
+    const paths: string[] = [Store.dir + '/' + LEGACY_FILE, Store.dir + '/' + LEGACY_BAK];
+    for (let i = 0; i < paths.length; i++) {
+      try {
+        if (fileIo.accessSync(paths[i])) {
+          const txt: string = Store.readText(paths[i]);
+          const d: LedgerData = Store.sanitize(JSON.parse(txt) as LedgerData);
+          // 旧文件里没有任何记录就不当成有效数据，避免用空文件盖掉新账本
+          if (d.entries.length > 0 || d.accounts.length > 0) {
+            return d;
+          }
+        }
+      } catch (e) {
+        // 继续尝试下一个
+      }
+    }
+    return null;
+  }
+
+  /** 迁移完成后把旧文件改名留存，下次启动不再重复迁移 */
+  private static archiveLegacy(): void {
+    try {
+      const from: string = Store.dir + '/' + LEGACY_FILE;
+      if (fileIo.accessSync(from)) {
+        fileIo.renameSync(from, from + '.migrated');
+      }
+    } catch (e) {
+      // 改名失败不影响使用，books.json 已经优先
+    }
+  }
+
+  /** 首次安装：一本空白账目 + 一本示例账目 */
+  private static initialBooks(): Book[] {
+    return [
+      { id: Store.newBookId(), name: DEFAULT_BOOK_NAME, data: Store.fresh() },
+      { id: Store.newBookId(), name: SAMPLE_BOOK_NAME, data: Store.buildSampleData(false) }
+    ];
+  }
+
+  private static newBookId(): string {
+    return 'b' + Date.now().toString(36) + Math.floor(Math.random() * 100000).toString();
+  }
+
+  private static bookById(id: string): Book | null {
+    for (let i = 0; i < Store.books.length; i++) {
+      if (Store.books[i].id === id) {
+        return Store.books[i];
+      }
+    }
+    return null;
+  }
+
+  /** 让 Store.data 指向当前账目的数据 */
+  private static syncCurrent(): void {
+    const b: Book | null = Store.bookById(Store.curId);
+    if (b !== null) {
+      Store.data = b.data;
+      return;
+    }
+    if (Store.books.length > 0) {
+      Store.curId = Store.books[0].id;
+      Store.data = Store.books[0].data;
+    } else {
       Store.data = Store.fresh();
     }
   }
@@ -229,11 +385,25 @@ export class Store {
     });
   }
 
-  /** 只在有变化时调用，整份重写；写新内容前把上一份主文件轮转成备份 */
+  /** 只在有变化时调用，整份重写全部账目；写之前把上一份主文件轮转成备份 */
   static save(): void {
     try {
       Store.rotateBackup();
-      Store.writeText(FILE_NAME, JSON.stringify(Store.data));
+      if (Store.books.length === 0) {
+        Store.books = Store.initialBooks();
+        Store.curId = Store.books[0].id;
+        Store.syncCurrent();
+      }
+      const b: Book | null = Store.bookById(Store.curId);
+      if (b !== null) {
+        b.data = Store.data;
+      }
+      const payload: BooksFile = {
+        version: DATA_VERSION,
+        currentId: Store.curId,
+        books: Store.books
+      };
+      Store.writeText(BOOKS_FILE, JSON.stringify(payload));
     } catch (e) {
       // 写盘失败不打断记账，界面上仍能看到本条；下次成功时一起落盘
     }
@@ -242,12 +412,12 @@ export class Store {
   /** 把当前主文件复制成上一份备份，主文件损坏时可从这里恢复 */
   private static rotateBackup(): void {
     try {
-      if (!fileIo.accessSync(Store.filePath)) {
+      if (!fileIo.accessSync(Store.booksPath)) {
         return;
       }
-      const prev: string = Store.readText(Store.filePath);
+      const prev: string = Store.readText(Store.booksPath);
       if (prev.length > 0) {
-        Store.writeText(BAK_NAME, prev);
+        Store.writeText(BOOKS_BAK, prev);
       }
     } catch (e) {
       // 轮转失败不影响本次主文件写入
@@ -558,26 +728,107 @@ export class Store {
     return true;
   }
 
-  /** 导出全部账目到 filesDir，返回 JSON / CSV 文件名 */
-  static exportFiles(): ExportResult {
-    const d: Date = new Date();
-    const p = (n: number): string => n < 10 ? '0' + n.toString() : n.toString();
-    const stamp: string = d.getFullYear().toString() + p(d.getMonth() + 1) + p(d.getDate()) +
-      '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
-    const jsonName: string = 'ledger-' + stamp + '.json';
-    const csvName: string = 'ledger-' + stamp + '.csv';
+  // ---- 多账目 ----
 
-    Store.writeText(jsonName, JSON.stringify(Store.data));
-
-    const lines: string[] = ['时间,类型,分类,备注,金额(元)'];
-    for (let i = 0; i < Store.data.entries.length; i++) {
-      const e: Entry = Store.data.entries[i];
-      const type: string = e.cents >= 0 ? '收入' : '支出';
-      const yuan: string = (e.cents / 100).toFixed(2);
-      lines.push([fmtDateTime(e.ts), type, Store.csvField(e.cat), Store.csvField(e.note), yuan].join(','));
+  /** 账目列表，附带笔数与是否当前 */
+  static listBooks(): BookInfo[] {
+    const out: BookInfo[] = [];
+    for (let i = 0; i < Store.books.length; i++) {
+      const b: Book = Store.books[i];
+      out.push({
+        id: b.id,
+        name: b.name,
+        entryCount: b.data.entries.length,
+        accountCount: b.data.accounts.length,
+        current: b.id === Store.curId
+      });
     }
-    Store.writeText(csvName, lines.join('\r\n'));
-    return { json: jsonName, csv: csvName };
+    return out;
+  }
+
+  static currentBookId(): string {
+    return Store.curId;
+  }
+
+  /** 当前账目名；异常时返回空串 */
+  static currentBookName(): string {
+    const b: Book | null = Store.bookById(Store.curId);
+    return b !== null ? b.name : '';
+  }
+
+  /** 切换账目；成功后 Store.data 指向新账目数据 */
+  static switchBook(id: string): boolean {
+    const b: Book | null = Store.bookById(id);
+    if (b === null) {
+      return false;
+    }
+    if (b.id === Store.curId) {
+      return true;
+    }
+    Store.curId = b.id;
+    Store.data = b.data;
+    Store.save();
+    return true;
+  }
+
+  /** 新建账目，返回新 id；空名或重名返回空串 */
+  static addBook(name: string): string {
+    const n: string = name.trim();
+    if (n.length === 0 || Store.bookNameTaken(n, '')) {
+      return '';
+    }
+    const b: Book = { id: Store.newBookId(), name: n, data: Store.fresh() };
+    b.data.privacyAgreed = true;
+    Store.books.push(b);
+    Store.save();
+    return b.id;
+  }
+
+  /** 账目改名；空名/重名/找不到返回 false */
+  static renameBook(id: string, name: string): boolean {
+    const n: string = name.trim();
+    if (n.length === 0) {
+      return false;
+    }
+    const b: Book | null = Store.bookById(id);
+    if (b === null || Store.bookNameTaken(n, id)) {
+      return false;
+    }
+    b.name = n;
+    Store.save();
+    return true;
+  }
+
+  /** 删除账目；只剩一本时不允许 */
+  static removeBook(id: string): boolean {
+    if (Store.books.length <= 1) {
+      return false;
+    }
+    let idx: number = -1;
+    for (let i = 0; i < Store.books.length; i++) {
+      if (Store.books[i].id === id) {
+        idx = i;
+      }
+    }
+    if (idx < 0) {
+      return false;
+    }
+    Store.books.splice(idx, 1);
+    if (Store.curId === id) {
+      Store.curId = Store.books[0].id;
+      Store.syncCurrent();
+    }
+    Store.save();
+    return true;
+  }
+
+  private static bookNameTaken(name: string, exceptId: string): boolean {
+    for (let i = 0; i < Store.books.length; i++) {
+      if (Store.books[i].id !== exceptId && Store.books[i].name === name) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** 相对当前月份的时间戳：offset 0=本月，-1=上月 */
@@ -587,10 +838,10 @@ export class Store {
   }
 
   /**
-   * 填入一套中性的日常演示账目（覆盖当前记录）。
-   * 时间按当前月份动态生成，保证期初、本月收支口径始终成立。
+   * 生成一套中性的日常演示账目。时间按当前月份动态生成，
+   * 保证期初、本月收支口径始终成立。
    */
-  static fillSampleData(): void {
+  private static buildSampleData(privacyAgreed: boolean): LedgerData {
     const rows: SampleRow[] = [
       // 上月：工资、房租、日常开销
       { cents: 850000, cat: '工资', note: '月度工资', ts: Store.at(-1, 1, 9, 0) },
@@ -627,105 +878,75 @@ export class Store {
       id++;
     }
     data.nextId = id;
-    data.privacyAgreed = Store.data.privacyAgreed;
-    // 覆盖前把正式账本留一份，出事能切回来
-    try {
-      Store.writeText(SAMPLE_BAK_NAME, JSON.stringify(Store.data));
-    } catch (e) {
-      // 快照写失败不影响展示示例，只是少了回滚点
-    }
-    Store.data = data;
-    Store.sortNewestFirst(Store.data.entries);
+    data.privacyAgreed = privacyAgreed;
+    Store.sortNewestFirst(data.entries);
+    return data;
+  }
+
+  /** 把当前账目重置为示例内容（仅截图脚本用，界面不提供入口） */
+  static fillSampleData(): void {
+    Store.data = Store.buildSampleData(Store.data.privacyAgreed === true);
     Store.save();
   }
 
-  /** 当前是否留有填示例数据之前的正式账本快照 */
-  static hasSampleSnapshot(): boolean {
-    try {
-      return fileIo.accessSync(Store.dir + '/' + SAMPLE_BAK_NAME);
-    } catch (e) {
-      return false;
-    }
-  }
-
-  /** 从示例数据切回填入前的正式账本；没有快照或文件损坏返回 false */
-  static restoreSampleSnapshot(): boolean {
-    try {
-      const p: string = Store.dir + '/' + SAMPLE_BAK_NAME;
-      if (!fileIo.accessSync(p)) {
-        return false;
-      }
-      const restored: LedgerData = Store.sanitize(JSON.parse(Store.readText(p)) as LedgerData);
-      restored.privacyAgreed = Store.data.privacyAgreed;
-      Store.data = restored;
-      Store.save();
-      return true;
-    } catch (e) {
-      return false;
-    }
-  }
-
-  /** 列出 filesDir 下可导入的备份 JSON（导出产生的 ledger-*.json），新的在前 */
-  static listBackups(): string[] {
-    const out: string[] = [];
-    try {
-      const names: string[] = fileIo.listFileSync(Store.dir);
-      for (let i = 0; i < names.length; i++) {
-        const n: string = names[i];
-        if (/^ledger-.*\.json$/.test(n) && n !== FILE_NAME) {
-          out.push(n);
-        }
-      }
-      out.sort((a: string, b: string): number => b.localeCompare(a));
-    } catch (e) {
-      // 目录读不到就返回空列表
-    }
-    return out;
-  }
-
-  /** 导出当前账本的 JSON 文本，供写到手机公共目录（下载 / 文档） */
+  /** 全部账目（含账号、成员、分类）的 JSON 文本，用于备份到手机 */
   static backupJsonText(): string {
-    return JSON.stringify(Store.data);
+    const payload: BooksFile = {
+      version: DATA_VERSION,
+      currentId: Store.curId,
+      books: Store.books
+    };
+    return JSON.stringify(payload);
   }
 
   /**
-   * 从 JSON 文本恢复账目。内容经 sanitize 清洗，保留本机隐私同意标记。
-   * 成功返回 true；文件损坏或格式不对返回 false。
+   * 从备份文本整体恢复。兼容两种形态：
+   * 1) 多账本备份 { version, currentId, books: [...] }
+   * 2) 旧版单账本 { entries, accounts, ... }  —— 当成一本「我的账目」
+   * 成功返回 true；文本损坏或格式不对返回 false。
    */
   static restoreFromText(text: string): boolean {
     try {
-      const parsed: LedgerData = Store.sanitize(JSON.parse(text) as LedgerData);
-      parsed.privacyAgreed = Store.data.privacyAgreed;
-      Store.data = parsed;
+      const raw: string = text.trim();
+      if (raw.length === 0) {
+        return false;
+      }
+      const obj: Object = JSON.parse(raw) as Object;
+      if (obj === null || obj === undefined) {
+        return false;
+      }
+      const maybe: BooksFile = obj as BooksFile;
+      if (Array.isArray(maybe.books)) {
+        const out: Book[] | null = Store.cleanBooks(maybe);
+        if (out === null) {
+          return false;
+        }
+        Store.books = out;
+        let cur: string = out[0].id;
+        if (typeof maybe.currentId === 'string') {
+          for (let i = 0; i < out.length; i++) {
+            if (out[i].id === maybe.currentId) {
+              cur = maybe.currentId;
+            }
+          }
+        }
+        Store.curId = cur;
+        Store.syncCurrent();
+        Store.save();
+        return true;
+      }
+      // 旧版单账本备份
+      const legacy: LedgerData = Store.sanitize(obj as LedgerData);
+      const b: Book = { id: Store.newBookId(), name: DEFAULT_BOOK_NAME, data: legacy };
+      b.data.privacyAgreed = true;
+      Store.books = [b];
+      Store.curId = b.id;
+      Store.syncCurrent();
       Store.save();
       return true;
     } catch (e) {
       return false;
     }
-  }
-
-  /**
-   * 从沙箱内指定备份 JSON 恢复账目。文件名做路径穿越校验，
-   * 内容经 sanitize 清洗；保留本机的隐私同意标记。成功返回 true。
-   */
-  static importBackup(name: string): boolean {
-    if (name.length === 0 || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 ||
-      name.indexOf('..') >= 0) {
-      return false;
-    }
-    try {
-      const p: string = Store.dir + '/' + name;
-      if (!fileIo.accessSync(p)) {
-        return false;
-      }
-      return Store.restoreFromText(Store.readText(p));
-    } catch (e) {
-      return false;
-    }
-  }
-
-  private static csvField(s: string): string {
-    return '"' + s.replace(/"/g, '""') + '"';
   }
 
   private static writeText(name: string, text: string): void {

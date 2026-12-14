@@ -1,5 +1,5 @@
 import { Store } from '../model/Store';
-import { Entry, MemberInfo, ViewScope } from '../model/Types';
+import { BookInfo, Entry, MemberInfo, ViewScope } from '../model/Types';
 import { filterScope, netBalance } from '../model/Stats';
 import { fmtSigned } from '../model/Fmt';
 import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
@@ -34,14 +34,24 @@ export struct MaintainView {
   @State renaming: string = '';
   @State renameText: string = '';
   @State err: string = '';
-  @State backups: string[] = [];
   @State toast: string = '';
-  /** 是否留有填示例数据之前的正式账本，用于显示「恢复正式数据」 */
-  @State hasSampleBackup: boolean = false;
+  /** 全部账目，界面按顺序展示 */
+  @State books: BookInfo[] = [];
+  @State curBookId: string = '';
+  @State newBookName: string = '';
+  /** 正在改名的账目 id，空串表示没有在改名 */
+  @State renamingBook: string = '';
+  @State bookRenameText: string = '';
+  /** 待二次确认删除的账目 id（有数据的账目删两次才生效） */
+  @State pendingRemove: string = '';
 
   aboutToAppear(): void {
-    this.backups = Store.listBackups();
-    this.hasSampleBackup = Store.hasSampleSnapshot();
+    this.refreshBooks();
+  }
+
+  private refreshBooks(): void {
+    this.books = Store.listBooks();
+    this.curBookId = Store.currentBookId();
   }
 
   private refresh(): void {
@@ -107,26 +117,75 @@ export struct MaintainView {
     this.refresh();
   }
 
-  // ---- 备份 / 导入 / 导出 ----
+  // ---- 账目增删改切换 ----
 
-  private doExport(): void {
-    const r = Store.exportFiles();
-    this.toast = '已导出 ' + r.json + '、' + r.csv;
-  }
-
-  private enterImport(): void {
-    this.backups = Store.listBackups();
-  }
-
-  private pickBackup(name: string): void {
-    const ok: boolean = Store.importBackup(name);
-    if (ok) {
-      this.refresh();
-      this.toast = '已导入 ' + name;
-    } else {
-      this.toast = '导入失败，文件可能已损坏';
+  private switchTo(b: BookInfo): void {
+    if (b.current) {
+      return;
     }
+    if (!Store.switchBook(b.id)) {
+      this.toast = '切换失败，账目可能已被删除';
+      return;
+    }
+    this.refreshBooks();
+    this.refresh();
+    this.toast = '已切换到「' + b.name + '」';
   }
+
+  private addBook(): void {
+    const id: string = Store.addBook(this.newBookName);
+    if (id.length === 0) {
+      this.err = '账目名为空，或已有同名账目';
+      return;
+    }
+    this.newBookName = '';
+    this.err = '';
+    this.pendingRemove = '';
+    this.refreshBooks();
+    this.toast = '已新建账目，点一下账目名切换过去';
+  }
+
+  private startRenameBook(b: BookInfo): void {
+    this.renamingBook = b.id;
+    this.bookRenameText = b.name;
+    this.err = '';
+  }
+
+  private confirmRenameBook(): void {
+    if (!Store.renameBook(this.renamingBook, this.bookRenameText)) {
+      this.err = '账目名为空，或跟别的账目重名';
+      return;
+    }
+    this.renamingBook = '';
+    this.bookRenameText = '';
+    this.err = '';
+    this.refreshBooks();
+  }
+
+  private removeBook(b: BookInfo): void {
+    if (this.books.length <= 1) {
+      this.err = '至少要保留一本账目';
+      this.pendingRemove = '';
+      return;
+    }
+    const used: string = b.entryCount.toString() + ' 笔账目、' + b.accountCount.toString() + ' 个账号';
+    if (this.pendingRemove !== b.id && (b.entryCount > 0 || b.accountCount > 0)) {
+      this.pendingRemove = b.id;
+      this.err = '「' + b.name + '」里有 ' + used + '，确认整本删除请再点一次「删除」';
+      return;
+    }
+    if (!Store.removeBook(b.id)) {
+      this.err = '删除失败，至少要保留一本账目';
+      return;
+    }
+    this.pendingRemove = '';
+    this.err = '';
+    this.refreshBooks();
+    this.refresh();
+    this.toast = '已删除账目「' + b.name + '」';
+  }
+
+  // ---- 备份 / 导入 ----
 
   private backupToDownload(): void {
     const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -145,7 +204,7 @@ export struct MaintainView {
       fileIo.writeSync(f.fd, bytes.buffer);
       fileIo.fsyncSync(f.fd);
       fileIo.closeSync(f);
-      this.toast = '已备份到下载目录';
+      this.toast = '已备份全部账目\n文件管理 - 下载/阿三记账本/\n' + fileName;
     }).catch((err: BusinessError) => {
       this.toast = '备份已取消或失败';
     });
@@ -172,32 +231,15 @@ export struct MaintainView {
         .decodeWithStream(bytes, { stream: false });
       const ok: boolean = Store.restoreFromText(text);
       if (ok) {
+        this.refreshBooks();
         this.refresh();
-        this.toast = '导入成功';
+        this.toast = '已从备份恢复，现有 ' + this.books.length.toString() + ' 本账目';
       } else {
-        this.toast = '导入失败，文件格式不正确';
+        this.toast = '导入失败，不是有效的备份文件';
       }
     }).catch((err: BusinessError) => {
       this.toast = '导入已取消';
     });
-  }
-
-  private doSample(): void {
-    Store.fillSampleData();
-    this.refresh();
-    this.hasSampleBackup = Store.hasSampleSnapshot();
-    this.toast = '已填入示例数据，可在下方「恢复正式数据」切回';
-  }
-
-  /** 从示例数据切回填入前的正式账本 */
-  private doRestoreSample(): void {
-    if (Store.restoreSampleSnapshot()) {
-      this.refresh();
-      this.hasSampleBackup = false;
-      this.toast = '已恢复正式数据';
-    } else {
-      this.toast = '没有可恢复的正式数据快照';
-    }
   }
 
   @Builder
@@ -234,6 +276,87 @@ export struct MaintainView {
     .borderRadius(RADIUS)
     .margin({ bottom: 10 })
     .onClick(action)
+  }
+
+  @Builder
+  BookLine(b: BookInfo) {
+    Column() {
+      if (this.renamingBook === b.id) {
+        Row() {
+          TextInput({ text: this.bookRenameText, placeholder: b.name })
+            .fontSize(FONT_BODY)
+            .backgroundColor(COL_BG)
+            .borderRadius(8)
+            .layoutWeight(1)
+            .onChange((v: string) => {
+              this.bookRenameText = v;
+            })
+          Text('确定')
+            .fontSize(FONT_SUB)
+            .fontColor(COL_ACCENT)
+            .margin({ left: 10 })
+            .onClick(() => {
+              this.confirmRenameBook();
+            })
+          Text('取消')
+            .fontSize(FONT_SUB)
+            .fontColor(COL_SUB)
+            .margin({ left: 10 })
+            .onClick(() => {
+              this.renamingBook = '';
+              this.err = '';
+            })
+        }
+        .width('100%')
+        .padding({ top: 8, bottom: 8 })
+      } else {
+        Row() {
+          Column() {
+            Row() {
+              Text(b.name)
+                .fontSize(FONT_BODY)
+                .fontColor(b.current ? COL_ACCENT : COL_TEXT)
+                .fontWeight(b.current ? FontWeight.Bold : FontWeight.Normal)
+              if (b.current) {
+                Text('当前')
+                  .fontSize(11)
+                  .fontColor(COL_ACCENT)
+                  .backgroundColor(COL_ACCENT_BG)
+                  .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                  .borderRadius(6)
+                  .margin({ left: 8 })
+              }
+            }
+            Text(b.entryCount.toString() + ' 笔 · ' + b.accountCount.toString() + ' 个账号')
+              .fontSize(FONT_SUB)
+              .fontColor(COL_SUB)
+              .margin({ top: 3 })
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+          .onClick(() => {
+            this.switchTo(b);
+          })
+          Text('改名')
+            .fontSize(FONT_SUB)
+            .fontColor(COL_ACCENT)
+            .margin({ right: 14 })
+            .onClick(() => {
+              this.startRenameBook(b);
+            })
+          Text('删除')
+            .fontSize(FONT_SUB)
+            .fontColor(COL_EXPENSE)
+            .onClick(() => {
+              this.removeBook(b);
+            })
+        }
+        .width('100%')
+        .padding({ top: 12, bottom: 12 })
+      }
+      Divider().color(COL_LINE)
+    }
+    .width('100%')
   }
 
   @Builder
@@ -306,6 +429,48 @@ export struct MaintainView {
     Column() {
       Scroll() {
         Column() {
+          // ---- 账目 ----
+          this.SectionTitle('账目')
+          Column() {
+            ForEach(this.books, (b: BookInfo) => {
+              this.BookLine(b);
+            }, (b: BookInfo) => b.id + '-' + b.name + '-' + b.current + '-' + b.entryCount.toString())
+          }
+          .width('100%')
+          .padding({ left: 14, right: 14 })
+          .backgroundColor(COL_CARD)
+          .borderRadius(RADIUS)
+
+          Row() {
+            TextInput({ text: this.newBookName, placeholder: '新账目名称，如 A账目' })
+              .fontSize(FONT_BODY)
+              .backgroundColor(COL_BG)
+              .borderRadius(10)
+              .layoutWeight(1)
+              .onChange((v: string) => {
+                this.newBookName = v;
+                this.err = '';
+              })
+              .onSubmit(() => {
+                this.addBook();
+              })
+            Text('添加')
+              .fontSize(FONT_BODY)
+              .fontColor(COL_ACCENT)
+              .margin({ left: 12 })
+              .onClick(() => {
+                this.addBook();
+              })
+          }
+          .width('100%')
+          .margin({ top: 10, bottom: 4 })
+
+          Text('每本账目的流水、合伙人、分类、账号各自独立')
+            .fontSize(FONT_SUB)
+            .fontColor(COL_SUB)
+            .width('100%')
+            .margin({ left: 4, bottom: 16 })
+
           // ---- 当前视角 ----
           this.SectionTitle('当前视角')
           Column() {
@@ -386,56 +551,14 @@ export struct MaintainView {
             this.onManageCats();
           }, false)
 
-          // ---- 数据备份 ----
-          this.SectionTitle('账目备份与导入')
-          this.ActionRow('备份到手机下载', '存一份 JSON 到系统下载目录，卸载换机不丢', () => {
+          // ---- 备份与恢复：只保留这一套 ----
+          this.SectionTitle('备份与恢复')
+          this.ActionRow('备份到手机下载', '存一份 JSON 到系统下载目录，含全部账目和账号', () => {
             this.backupToDownload();
           }, false)
-          this.ActionRow('从手机导入', '选择手机里的备份 JSON 恢复账目', () => {
+          this.ActionRow('从手机导入', '选备份 JSON 整体恢复，会覆盖本机现有账目', () => {
             this.pickImportFromPhone();
           }, false)
-          this.ActionRow('导出 JSON / CSV', '导出全部账目到应用沙箱目录', () => {
-            this.doExport();
-          }, false)
-          this.ActionRow('沙箱备份恢复', '从沙箱内的备份 JSON 恢复账目', () => {
-            this.enterImport();
-          }, false)
-
-          if (this.backups.length > 0) {
-            Column() {
-              ForEach(this.backups, (b: string) => {
-                Row() {
-                  Text(b)
-                    .fontSize(FONT_BODY)
-                    .fontColor(COL_TEXT)
-                    .layoutWeight(1)
-                  Text('导入')
-                    .fontSize(FONT_SUB)
-                    .fontColor(COL_ACCENT)
-                }
-                .width('100%')
-                .padding(14)
-                .backgroundColor(COL_BG)
-                .borderRadius(RADIUS)
-                .margin({ bottom: 8 })
-                .onClick(() => {
-                  this.pickBackup(b);
-                })
-              }, (b: string) => b)
-            }
-            .width('100%')
-            .margin({ top: 4 })
-          }
-
-          this.ActionRow('示例数据', '填入一套演示账目，覆盖当前记录', () => {
-            this.doSample();
-          }, true)
-
-          if (this.hasSampleBackup) {
-            this.ActionRow('恢复正式数据', '把示例数据换回填入之前的正式账本', () => {
-              this.doRestoreSample();
-            }, false)
-          }
 
           if (this.toast.length > 0) {
             Text(this.toast)
@@ -446,7 +569,7 @@ export struct MaintainView {
           }
         }
         .width('100%')
-        .padding({ left: PAD, right: PAD, top: 12, bottom: PAD })
+        .padding({ left: PAD, right: PAD, top: 12, bottom: 96 })
       }
       .layoutWeight(1)
       .width('100%')

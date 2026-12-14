@@ -17,6 +17,8 @@ import { AccountSheet } from './AccountSheet';
  */
 @Component
 export struct AccountView {
+  /** 父级数据版本号；切换账目后自增，触发本页重读账号 */
+  @Prop @Watch('onDataTick') dataTick: number = 0;
   @State accounts: Account[] = [];
   @State fAccount: string = '';
   @State fPassword: string = '';
@@ -29,6 +31,15 @@ export struct AccountView {
   @State picked: number[] = [];
 
   aboutToAppear(): void {
+    this.refresh();
+  }
+
+  /** 切换账目后重读账号，顺手退出多选与详情，避免残留旧账本的选中项 */
+  private onDataTick(): void {
+    this.selecting = false;
+    this.picked = [];
+    this.openId = -1;
+    this.showAdd = false;
     this.refresh();
   }
 

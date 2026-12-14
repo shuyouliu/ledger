@@ -44,6 +44,31 @@ export interface LedgerData {
   privacyAgreed?: boolean;
 }
 
+/**
+ * 一本账目。多账本共用同一个存储文件，每本自带成员、分类、流水、账号。
+ */
+export interface Book {
+  id: string;
+  name: string;
+  data: LedgerData;
+}
+
+/** 账目列表里展示用的摘要 */
+export interface BookInfo {
+  id: string;
+  name: string;
+  entryCount: number;
+  accountCount: number;
+  current: boolean;
+}
+
+/** 多账本落盘结构 */
+export interface BooksFile {
+  version: number;
+  currentId: string;
+  books: Book[];
+}
+
 /** 某个分类的汇总 */
 export interface CatSum {
   cat: string;
@@ -74,12 +99,6 @@ export interface MonthTrend {
   month: string;
   income: number;  // 分
   expense: number;  // 分，正数
-}
-
-/** 导出结果：JSON / CSV 文件名 */
-export interface ExportResult {
-  json: string;
-  csv: string;
 }
 
 /** 按年度汇总 */

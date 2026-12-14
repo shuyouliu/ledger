@@ -230,6 +230,18 @@ export struct HomeView {
       // ---- 本月汇总 ----
       Column() {
         Row() {
+          Text('账目 · ' + Store.currentBookName())
+            .fontSize(11)
+            .fontColor(COL_SUB)
+            .layoutWeight(1)
+          Text('维护页可切换')
+            .fontSize(11)
+            .fontColor(COL_SUB)
+        }
+        .width('100%')
+        .margin({ bottom: 6 })
+
+        Row() {
           Column() {
             Text('本月期末结余')
               .fontSize(FONT_SUB)
