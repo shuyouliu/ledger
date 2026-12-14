@@ -5,6 +5,7 @@ import { fmtSigned } from '../model/Fmt';
 import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { common } from '@kit.AbilityKit';
+import { promptAction } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import {
   COL_ACCENT, COL_ACCENT_BG, COL_BG, COL_CARD, COL_EXPENSE, COL_INCOME,
@@ -207,6 +208,27 @@ export struct MaintainView {
       this.toast = '已备份全部账目\n文件管理 - 下载/阿三记账本/\n' + fileName;
     }).catch((err: BusinessError) => {
       this.toast = '备份已取消或失败';
+    });
+  }
+
+  /**
+   * 导入前先确认：导入是「全部账目整体替换」，不是合并。
+   * 让用户知道会覆盖本机数据，并提示先做一份备份。
+   */
+  private confirmImport(): void {
+    promptAction.showDialog({
+      title: '导入会覆盖本机全部账目',
+      message: '备份文件里的全部账目、账号、合伙人和分类，会整体替换本机现有的数据，不是合并。\n建议先点「备份到手机下载」把当前数据存一份，再导入。',
+      buttons: [
+        { text: '取消', color: COL_SUB },
+        { text: '继续导入', color: COL_ACCENT }
+      ]
+    }).then((res: promptAction.ShowDialogSuccessResponse) => {
+      if (res.index === 1) {
+        this.pickImportFromPhone();
+      }
+    }).catch((err: BusinessError) => {
+      // 弹窗被系统拦截时不做任何操作
     });
   }
 
@@ -556,8 +578,8 @@ export struct MaintainView {
           this.ActionRow('备份到手机下载', '存一份 JSON 到系统下载目录，含全部账目和账号', () => {
             this.backupToDownload();
           }, false)
-          this.ActionRow('从手机导入', '选备份 JSON 整体恢复，会覆盖本机现有账目', () => {
-            this.pickImportFromPhone();
+          this.ActionRow('从手机导入', '选备份 JSON 导入全部账目，会覆盖本机现有数据', () => {
+            this.confirmImport();
           }, false)
 
           if (this.toast.length > 0) {
