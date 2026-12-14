@@ -173,7 +173,7 @@ export struct StatsView {
               .onClick(() => {
                 this.onScope(mi.id);
               })
-          }, (mi: MemberInfo) => mi.id)
+          }, (mi: MemberInfo) => mi.id + '-' + mi.name)
         }
         .layoutWeight(1)
 

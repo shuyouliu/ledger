@@ -299,7 +299,7 @@ export struct HomeView {
               Row() {
                 ForEach(this.memberList(), (mi: MemberInfo) => {
                   this.ToMemberChip(mi);
-                }, (mi: MemberInfo) => mi.id)
+                }, (mi: MemberInfo) => mi.id + '-' + mi.name)
               }
             }
             .scrollable(ScrollDirection.Horizontal)

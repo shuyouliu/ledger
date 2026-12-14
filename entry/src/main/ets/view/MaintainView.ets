@@ -306,7 +306,7 @@ export struct MaintainView {
                   .onClick(() => {
                     this.onScope(mi.id);
                   })
-              }, (mi: MemberInfo) => mi.id)
+              }, (mi: MemberInfo) => mi.id + '-' + mi.name)
             }
             .width('100%')
             Text('选哪位合伙人，记账和统计就只看哪位的账目。')
@@ -350,7 +350,7 @@ export struct MaintainView {
           Column() {
             ForEach(this.members, (mi: MemberInfo) => {
               this.MemberLine(mi);
-            }, (mi: MemberInfo) => mi.id)
+            }, (mi: MemberInfo) => mi.id + '-' + mi.name)
           }
           .width('100%')
           .padding({ left: 14, right: 14 })
