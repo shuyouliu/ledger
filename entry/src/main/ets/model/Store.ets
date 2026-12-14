@@ -2,7 +2,8 @@ import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { common } from '@kit.AbilityKit';
 import {
-  Account, AccountLog, Book, BookInfo, BooksFile, Entry, EntryKind, LedgerData, Member, MemberInfo, SCOPE_ALL
+  Account, AccountLog, Book, BookInfo, BooksFile, Entry, EntryKind, ImportAccountsResult,
+  LedgerData, Member, MemberInfo, SCOPE_ALL
 } from './Types';
 
 /** 首次启动时预置的分类，之后在「分类」面板里自己增删改 */
@@ -624,6 +625,39 @@ export class Store {
     a.logs.push({ ts: Date.now(), action: sold ? '卖出' : '退回', note: logNote, sold: sold });
     Store.save();
     return true;
+  }
+
+  /**
+   * 批量导入账号：合并进当前账目，不覆盖已有账号。
+   * 账号名重复（含文件内部自身重复）直接跳过，只有本机没有的才追加。
+   */
+  static importAccounts(items: Account[]): ImportAccountsResult {
+    let added: number = 0;
+    let skipped: number = 0;
+    const now: number = Date.now();
+    for (let i = 0; i < items.length; i++) {
+      const it: Account = items[i];
+      const acc: string = it.account.trim();
+      if (acc.length === 0 || Store.accountTaken(acc, -1)) {
+        skipped++;
+        continue;
+      }
+      const logs: AccountLog[] = [ { ts: now, action: '导入', note: '', sold: it.sold } ];
+      Store.data.accounts.push({
+        id: Store.data.nextId++,
+        account: acc,
+        password: it.password,
+        note: it.note,
+        sold: it.sold,
+        createdAt: it.createdAt > 0 ? it.createdAt : now,
+        logs: logs
+      });
+      added++;
+    }
+    if (added > 0) {
+      Store.save();
+    }
+    return { added: added, skipped: skipped };
   }
 
   static add(cents: number, cat: string, note: string, ts: number,

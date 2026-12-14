@@ -128,3 +128,9 @@ export interface Account {
   createdAt: number;
   logs: AccountLog[];
 }
+
+/** 账号批量导入结果 */
+export interface ImportAccountsResult {
+  added: number;     // 新增条数
+  skipped: number;   // 因为账号重复被跳过的条数
+}

@@ -1,5 +1,5 @@
 import { Store } from '../model/Store';
-import { Account } from '../model/Types';
+import { Account, ImportAccountsResult } from '../model/Types';
 import { BusinessError, pasteboard } from '@kit.BasicServicesKit';
 import { promptAction } from '@kit.ArkUI';
 import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
@@ -198,9 +198,126 @@ export struct AccountView {
     }
   }
 
+  // ---- 多选导入（合并，不覆盖）----
+
+  /** 导入前先说明语义：合并进当前账目，重复账号自动跳过 */
+  private confirmImport(): void {
+    promptAction.showDialog({
+      title: '导入账号会合并到当前账目',
+      message: '读取「账号导出-.txt」备份文件：账号名不重复的会追加进来，已存在的账号自动跳过，不会覆盖本机现有的密码和备注。',
+      buttons: [
+        { text: '取消', color: COL_SUB },
+        { text: '选择文件', color: COL_ACCENT }
+      ]
+    }).then((res: promptAction.ShowDialogSuccessResponse) => {
+      if (res.index === 1) {
+        this.openAccountFile();
+      }
+    }).catch((err: BusinessError) => {
+    });
+  }
+
+  private openAccountFile(): void {
+    try {
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const documentPicker = new picker.DocumentViewPicker(ctx);
+      const opts = new picker.DocumentSelectOptions();
+      opts.maxSelectNumber = 1;
+      documentPicker.select(opts).then((uris: string[]) => {
+        if (uris.length === 0) {
+          return;
+        }
+        this.loadAccountFile(uris[0]);
+      }).catch((err: BusinessError) => {
+        promptAction.showToast({ message: '已取消，未导入', duration: 1500 });
+      });
+    } catch (e) {
+      promptAction.showToast({ message: '打开文件选择器失败', duration: 1500 });
+    }
+  }
+
+  private loadAccountFile(uri: string): void {
+    let text: string = '';
+    try {
+      const path: string = new fileUri.FileUri(uri).path;
+      const f = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY);
+      const size: number = fileIo.statSync(f.fd).size;
+      const buf: ArrayBuffer = new ArrayBuffer(size);
+      fileIo.readSync(f.fd, buf);
+      fileIo.closeSync(f.fd);
+      text = util.TextDecoder.create('utf-8').decodeToString(new Uint8Array(buf));
+    } catch (e) {
+      promptAction.showToast({ message: '读取文件失败，可能不是文本文件', duration: 2000 });
+      return;
+    }
+    const parsed: Account[] = this.parseAccountText(text);
+    if (parsed.length === 0) {
+      promptAction.showToast({ message: '没读到账号，请选「账号导出-时间.txt」', duration: 2500 });
+      return;
+    }
+    const r: ImportAccountsResult = Store.importAccounts(parsed);
+    this.selecting = false;
+    this.picked = [];
+    this.refresh();
+    promptAction.showToast({
+      message: '导入完成：新增 ' + r.added.toString() + ' 个，跳过重复 ' + r.skipped.toString() + ' 个',
+      duration: 3000
+    });
+  }
+
+  /** 解析导出的制表符文本：账号 密码 备注 状态 创建时间，至少要有账号 */
+  private parseAccountText(text: string): Account[] {
+    const out: Account[] = [];
+    const rows: string[] = text.split('\n');
+    for (let i = 0; i < rows.length; i++) {
+      const line: string = rows[i].replace('\r', '');
+      if (line.trim().length === 0) {
+        continue;
+      }
+      const cols: string[] = line.split('\t');
+      const acc: string = cols[0].trim();
+      if (i === 0 && acc.indexOf('账号') === 0) {
+        continue;
+      }
+      if (acc.length === 0) {
+        continue;
+      }
+      const pwd: string = cols.length > 1 ? cols[1].trim() : '';
+      const note: string = cols.length > 2 ? cols[2].trim() : '';
+      const sold: boolean = cols.length > 3 && cols[3].indexOf('已卖') >= 0;
+      const created: number = cols.length > 4 ? this.parseStamp(cols[4].trim()) : 0;
+      out.push({
+        id: 0,
+        account: acc,
+        password: pwd,
+        note: note,
+        sold: sold,
+        createdAt: created,
+        logs: []
+      });
+    }
+    return out;
+  }
+
+  /** 解析 yyyyMMdd-HHmmss，解析不了返回 0（导入时用当前时间） */
+  private parseStamp(s: string): number {
+    if (s.length !== 15 || s.charAt(8) !== '-') {
+      return 0;
+    }
+    const y: number = Number(s.substring(0, 4));
+    const mo: number = Number(s.substring(4, 6));
+    const d: number = Number(s.substring(6, 8));
+    const h: number = Number(s.substring(9, 11));
+    const mi: number = Number(s.substring(11, 13));
+    const se: number = Number(s.substring(13, 15));
+    if (isNaN(y) || isNaN(mo) || isNaN(d) || isNaN(h) || isNaN(mi) || isNaN(se)) {
+      return 0;
+    }
+    return new Date(y, mo - 1, d, h, mi, se).getTime();
+  }
+
   @Builder
-  StatusTag(sold: boolean) {
-    Text(sold ? '已卖' : '未卖')
+  StatusTag(sold: boolean) {    Text(sold ? '已卖' : '未卖')
       .fontSize(FONT_SUB)
       .fontColor(sold ? COL_EXPENSE : COL_INCOME)
       .backgroundColor(sold ? COL_ACCENT_BG : '#EAF7F0')
@@ -221,6 +338,13 @@ export struct AccountView {
                 .layoutWeight(1)
                 .onClick(() => {
                   this.openAdd();
+                })
+              Text('导入')
+                .fontSize(FONT_SUB)
+                .fontColor(COL_ACCENT)
+                .padding({ left: 10, right: 2, top: 4, bottom: 4 })
+                .onClick(() => {
+                  this.confirmImport();
                 })
               Text(this.selecting ? '完成' : '选择')
                 .fontSize(FONT_SUB)
