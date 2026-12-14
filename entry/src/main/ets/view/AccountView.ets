@@ -163,6 +163,7 @@ export struct AccountView {
       opts.pickerMode = picker.DocumentPickerMode.DOWNLOAD;
       documentPicker.save(opts).then((uris: string[]) => {
         if (uris.length === 0) {
+          promptAction.showToast({ message: '没有可用的保存位置，未导出', duration: 2000 });
           return;
         }
         const fullPath: string = new fileUri.FileUri(uris[0] + '/' + fileName).path;
@@ -171,9 +172,15 @@ export struct AccountView {
         fileIo.writeSync(f.fd, bytes.buffer);
         fileIo.fsyncSync(f.fd);
         fileIo.closeSync(f);
-        promptAction.showToast({ message: '已导出 ' + list.length.toString() + ' 个账号', duration: 1500 });
+        promptAction.showToast({
+          message: '已导出 ' + list.length.toString() + ' 个账号\n文件管理 - 下载/阿三记账本/\n' + fileName,
+          duration: 3000
+        });
+        // 导出完成即退出多选，回到普通列表
+        this.selecting = false;
+        this.picked = [];
       }).catch((err: BusinessError) => {
-        promptAction.showToast({ message: '导出已取消', duration: 1500 });
+        promptAction.showToast({ message: '已取消，未导出文件', duration: 2000 });
       });
     } catch (e) {
       promptAction.showToast({ message: '导出失败', duration: 1500 });
