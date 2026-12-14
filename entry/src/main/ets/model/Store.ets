@@ -9,6 +9,8 @@ const DEFAULT_CATS: string[] = ['餐饮', '交通', '购物', '居住', '医疗'
 
 const FILE_NAME: string = 'ledger.json';
 const BAK_NAME: string = 'ledger.bak.json';
+/** 填入示例数据前，正式账本存到这个文件，方便一键切回 */
+const SAMPLE_BAK_NAME: string = 'ledger.before-sample.json';
 const DATA_VERSION: number = 1;
 
 /**
@@ -626,9 +628,41 @@ export class Store {
     }
     data.nextId = id;
     data.privacyAgreed = Store.data.privacyAgreed;
+    // 覆盖前把正式账本留一份，出事能切回来
+    try {
+      Store.writeText(SAMPLE_BAK_NAME, JSON.stringify(Store.data));
+    } catch (e) {
+      // 快照写失败不影响展示示例，只是少了回滚点
+    }
     Store.data = data;
     Store.sortNewestFirst(Store.data.entries);
     Store.save();
+  }
+
+  /** 当前是否留有填示例数据之前的正式账本快照 */
+  static hasSampleSnapshot(): boolean {
+    try {
+      return fileIo.accessSync(Store.dir + '/' + SAMPLE_BAK_NAME);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /** 从示例数据切回填入前的正式账本；没有快照或文件损坏返回 false */
+  static restoreSampleSnapshot(): boolean {
+    try {
+      const p: string = Store.dir + '/' + SAMPLE_BAK_NAME;
+      if (!fileIo.accessSync(p)) {
+        return false;
+      }
+      const restored: LedgerData = Store.sanitize(JSON.parse(Store.readText(p)) as LedgerData);
+      restored.privacyAgreed = Store.data.privacyAgreed;
+      Store.data = restored;
+      Store.save();
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
 
   /** 列出 filesDir 下可导入的备份 JSON（导出产生的 ledger-*.json），新的在前 */

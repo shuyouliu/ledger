@@ -234,7 +234,7 @@ export function periodStats(entries: Entry[], month: string): PeriodStats {
   };
 }
 
-/** 最近 n 个月的收支趋势（旧月在前，新月在后），无账月份补 0 */
+/** 最近 n 个月的收支趋势（新月在前，旧月在后），无账月份补 0 */
 export function monthlyTrend(entries: Entry[], n: number): MonthTrend[] {
   const keys: string[] = [];
   let cur: string = monthKey(Date.now());
@@ -263,5 +263,7 @@ export function monthlyTrend(entries: Entry[], n: number): MonthTrend[] {
   map.forEach((v: MonthTrend) => {
     out.push(v);
   });
+  // 上面的插入顺序是旧月在前，列表要新月在上，倒过来
+  out.reverse();
   return out;
 }

@@ -36,9 +36,12 @@ export struct MaintainView {
   @State err: string = '';
   @State backups: string[] = [];
   @State toast: string = '';
+  /** 是否留有填示例数据之前的正式账本，用于显示「恢复正式数据」 */
+  @State hasSampleBackup: boolean = false;
 
   aboutToAppear(): void {
     this.backups = Store.listBackups();
+    this.hasSampleBackup = Store.hasSampleSnapshot();
   }
 
   private refresh(): void {
@@ -182,7 +185,19 @@ export struct MaintainView {
   private doSample(): void {
     Store.fillSampleData();
     this.refresh();
-    this.toast = '已填入示例数据';
+    this.hasSampleBackup = Store.hasSampleSnapshot();
+    this.toast = '已填入示例数据，可在下方「恢复正式数据」切回';
+  }
+
+  /** 从示例数据切回填入前的正式账本 */
+  private doRestoreSample(): void {
+    if (Store.restoreSampleSnapshot()) {
+      this.refresh();
+      this.hasSampleBackup = false;
+      this.toast = '已恢复正式数据';
+    } else {
+      this.toast = '没有可恢复的正式数据快照';
+    }
   }
 
   @Builder
@@ -415,6 +430,12 @@ export struct MaintainView {
           this.ActionRow('示例数据', '填入一套演示账目，覆盖当前记录', () => {
             this.doSample();
           }, true)
+
+          if (this.hasSampleBackup) {
+            this.ActionRow('恢复正式数据', '把示例数据换回填入之前的正式账本', () => {
+              this.doRestoreSample();
+            }, false)
+          }
 
           if (this.toast.length > 0) {
             Text(this.toast)
