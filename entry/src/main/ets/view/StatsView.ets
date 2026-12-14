@@ -6,6 +6,7 @@ import {
   COL_ACCENT, COL_ACCENT_BG, COL_CARD, COL_EXPENSE, COL_INCOME,
   COL_SUB, COL_TEXT, FONT_BODY, FONT_SUB, PAD, RADIUS
 } from './Theme';
+import { SumCell, StatCell, TrendItem, YearRow } from './Cells';
 
 /**
  * 统计页：先按月看（或者切到「全部」），下面是分类汇总，
@@ -79,137 +80,14 @@ export struct StatsView {
     return monthKey(Date.now());
   }
 
-  @Builder
-  SumCell(label: string, value: string, color: string) {
-    Column() {
-      Text(label)
-        .fontSize(FONT_SUB)
-        .fontColor(COL_SUB)
-      Text(value)
-        .fontSize(FONT_BODY + 3)
-        .fontColor(color)
-        .margin({ top: 4 })
-    }
-    .layoutWeight(1)
-  }
-
-  @Builder
-  StatCell(label: string, value: string, color: string) {
-    Column() {
-      Text(label)
-        .fontSize(FONT_SUB)
-        .fontColor(COL_SUB)
-      Text(value)
-        .fontSize(FONT_BODY)
-        .fontColor(color)
-        .margin({ top: 4 })
-    }
-    .layoutWeight(1)
-    .alignItems(HorizontalAlign.Start)
-  }
-
   private monthShort(m: string): string {
     const m2: RegExpExecArray | null = /^\d{4}-(\d{2})$/.exec(m);
     return m2 === null ? m : (Number.parseInt(m2[1]) + '月');
   }
 
-  @Builder
-  TrendItem(t: MonthTrend) {
-    Column() {
-      Row() {
-        Text(this.monthShort(t.month))
-          .fontSize(FONT_SUB)
-          .fontColor(COL_SUB)
-          .layoutWeight(1)
-        Text('收 ' + fmtPlain(t.income))
-          .fontSize(FONT_SUB)
-          .fontColor(COL_INCOME)
-          .margin({ left: 10 })
-        Text('支 ' + fmtPlain(t.expense))
-          .fontSize(FONT_SUB)
-          .fontColor(COL_EXPENSE)
-          .margin({ left: 10 })
-      }
-      .width('100%')
-      Row() {
-        Blank()
-        Stack({ alignContent: Alignment.Start }) {
-          Row()
-            .width(this.barRatio(t.income))
-            .height(8)
-            .backgroundColor(COL_INCOME)
-            .borderRadius(4)
-        }
-        .width('60%')
-        .height(8)
-        .backgroundColor('#EEF1F4')
-        .borderRadius(4)
-      }
-      .width('100%')
-      .margin({ top: 4 })
-      Row() {
-        Blank()
-        Stack({ alignContent: Alignment.Start }) {
-          Row()
-            .width(this.barRatio(t.expense))
-            .height(8)
-            .backgroundColor(COL_EXPENSE)
-            .borderRadius(4)
-        }
-        .width('60%')
-        .height(8)
-        .backgroundColor('#EEF1F4')
-        .borderRadius(4)
-      }
-      .width('100%')
-      .margin({ top: 4 })
-    }
-    .width('100%')
-    .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-    .backgroundColor(COL_CARD)
-    .borderRadius(RADIUS)
-    .margin({ bottom: 8 })
-  }
-
   private barRatio(v: number): string {
     const r: number = this.trendMax() > 0 ? v / this.trendMax() : 0;
     return Math.round(r * 100).toString() + '%';
-  }
-
-  @Builder
-  YearRow(y: YearSum) {
-    Column() {
-      Row() {
-        Text(y.year + ' 年')
-          .fontSize(FONT_BODY)
-          .fontColor(COL_TEXT)
-          .layoutWeight(1)
-        Text(fmtSigned(y.net))
-          .fontSize(FONT_BODY)
-          .fontColor(y.net >= 0 ? COL_INCOME : COL_EXPENSE)
-      }
-      .width('100%')
-      Row() {
-        Text('收入 ' + fmtPlain(y.income))
-          .fontSize(FONT_SUB)
-          .fontColor(COL_INCOME)
-          .layoutWeight(1)
-        Text('支出 ' + fmtPlain(y.expense))
-          .fontSize(FONT_SUB)
-          .fontColor(COL_EXPENSE)
-          .layoutWeight(1)
-        Text(y.count + ' 笔')
-          .fontSize(FONT_SUB)
-          .fontColor(COL_SUB)
-      }
-      .width('100%')
-      .margin({ top: 6 })
-    }
-    .width('100%')
-    .padding(14)
-    .backgroundColor(COL_CARD)
-    .borderRadius(RADIUS)
-    .margin({ bottom: 8 })
   }
 
   @Builder
@@ -377,10 +255,13 @@ export struct StatsView {
       // ---- 合计 ----
       Column() {
         Row() {
-          this.SumCell('收入', fmtPlain(this.sum().income), COL_INCOME);
-          this.SumCell('支出', fmtPlain(this.sum().expense), COL_EXPENSE);
-          this.SumCell('结余', fmtPlain(this.sum().income - this.sum().expense),
-            this.sum().income - this.sum().expense >= 0 ? COL_INCOME : COL_EXPENSE);
+          SumCell({ label: '收入', value: fmtPlain(this.sum().income), color: COL_INCOME })
+          SumCell({ label: '支出', value: fmtPlain(this.sum().expense), color: COL_EXPENSE })
+          SumCell({
+            label: '结余',
+            value: fmtPlain(this.sum().income - this.sum().expense),
+            color: this.sum().income - this.sum().expense >= 0 ? COL_INCOME : COL_EXPENSE
+          })
         }
         .width('100%')
 
@@ -398,14 +279,14 @@ export struct StatsView {
       // ---- 支出概览 ----
       Column() {
         Row() {
-          this.StatCell('平均每笔支出', fmtPlain(this.stats().avgExpense), COL_TEXT)
-          this.StatCell('日均支出', fmtPlain(this.stats().dailyAvg), COL_EXPENSE)
+          StatCell({ label: '平均每笔支出', value: fmtPlain(this.stats().avgExpense), color: COL_TEXT })
+          StatCell({ label: '日均支出', value: fmtPlain(this.stats().dailyAvg), color: COL_EXPENSE })
         }
         .width('100%')
         .margin({ bottom: 12 })
         Row() {
-          this.StatCell('最大单笔支出', fmtPlain(this.stats().maxExpense), COL_EXPENSE)
-          this.StatCell('支出笔数', this.stats().expenseCount.toString() + ' 笔', COL_SUB)
+          StatCell({ label: '最大单笔支出', value: fmtPlain(this.stats().maxExpense), color: COL_EXPENSE })
+          StatCell({ label: '支出笔数', value: this.stats().expenseCount.toString() + ' 笔', color: COL_SUB })
         }
         .width('100%')
       }
@@ -433,7 +314,13 @@ export struct StatsView {
         .margin({ bottom: 10 })
 
         ForEach(this.trend(), (t: MonthTrend) => {
-          this.TrendItem(t);
+          TrendItem({
+            monthLabel: this.monthShort(t.month),
+            income: t.income,
+            expense: t.expense,
+            incomeRatio: this.barRatio(t.income),
+            expenseRatio: this.barRatio(t.expense)
+          })
         }, (t: MonthTrend) => t.month)
       }
       .width('100%')
@@ -448,7 +335,7 @@ export struct StatsView {
             .width('100%')
             .margin({ bottom: 10 })
           ForEach(this.yearSums(), (y: YearSum) => {
-            this.YearRow(y);
+            YearRow({ year: y.year, net: y.net, income: y.income, expense: y.expense, count: y.count })
           }, (y: YearSum) => y.year)
         }
         .width('100%')

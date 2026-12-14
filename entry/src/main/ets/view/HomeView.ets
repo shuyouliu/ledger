@@ -6,6 +6,7 @@ import {
   COL_ACCENT, COL_ACCENT_BG, COL_BG, COL_CARD, COL_EXPENSE, COL_INCOME,
   COL_SUB, COL_TEXT, FONT_BODY, FONT_SUB, PAD, RADIUS
 } from './Theme';
+import { SumCell } from './Cells';
 
 /** 列表里除了账目，还要插日期小标题 */
 interface ListRow {
@@ -167,21 +168,6 @@ export struct HomeView {
   }
 
   @Builder
-  SumCell(label: string, value: number, color: string) {
-    Column() {
-      Text(label)
-        .fontSize(FONT_SUB)
-        .fontColor(COL_SUB)
-      Text(fmtPlain(Math.abs(value)))
-        .fontSize(FONT_BODY + 2)
-        .fontColor(color)
-        .margin({ top: 4 })
-    }
-    .layoutWeight(1)
-    .alignItems(HorizontalAlign.Start)
-  }
-
-  @Builder
   KindTab(label: string, k: EntryKind) {
     Text(label)
       .fontSize(FONT_SUB)
@@ -271,9 +257,9 @@ export struct HomeView {
         .width('100%')
 
         Row() {
-          this.SumCell('期初余额', this.opening(), COL_TEXT)
-          this.SumCell('本月收入', this.monthSum().income, COL_INCOME)
-          this.SumCell('本月支出', this.monthSum().expense, COL_EXPENSE)
+          SumCell({ label: '期初余额', value: fmtPlain(Math.abs(this.opening())), color: COL_TEXT, valueSize: FONT_BODY + 2 })
+          SumCell({ label: '本月收入', value: fmtPlain(Math.abs(this.monthSum().income)), color: COL_INCOME, valueSize: FONT_BODY + 2 })
+          SumCell({ label: '本月支出', value: fmtPlain(Math.abs(this.monthSum().expense)), color: COL_EXPENSE, valueSize: FONT_BODY + 2 })
         }
         .width('100%')
         .margin({ top: 12 })
