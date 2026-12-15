@@ -475,7 +475,8 @@ export struct AccountView {
                   this.copyRow(a);
                 }
               }))
-            }, (a: Account) => 'acct-' + a.id.toString() + '-' + a.sold.toString() + '-' + a.note)
+            }, (a: Account) => 'acct-' + a.id.toString() + '-' + a.sold.toString() + '-' + a.note +
+              '-' + a.password)
           }
           .width('100%')
           .padding(PAD)

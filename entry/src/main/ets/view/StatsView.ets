@@ -141,7 +141,7 @@ export struct StatsView {
             }
             .width('100%')
             .padding({ left: 14, right: 14, top: 6, bottom: 6 })
-          }, (e: Entry) => 'x' + e.id.toString())
+          }, (e: Entry) => 'x' + e.id.toString() + '-' + e.cents.toString() + '-' + e.note)
         }
         .width('100%')
         .padding({ bottom: 8 })
@@ -321,7 +321,7 @@ export struct StatsView {
             incomeRatio: this.barRatio(t.income),
             expenseRatio: this.barRatio(t.expense)
           })
-        }, (t: MonthTrend) => t.month)
+        }, (t: MonthTrend) => t.month + '-' + t.income.toString() + '-' + t.expense.toString())
       }
       .width('100%')
       .padding({ left: PAD, right: PAD, bottom: 4 })
@@ -336,7 +336,8 @@ export struct StatsView {
             .margin({ bottom: 10 })
           ForEach(this.yearSums(), (y: YearSum) => {
             YearRow({ year: y.year, net: y.net, income: y.income, expense: y.expense, count: y.count })
-          }, (y: YearSum) => y.year)
+          }, (y: YearSum) => y.year + '-' + y.net.toString() + '-' + y.income.toString() +
+            '-' + y.expense.toString() + '-' + y.count.toString())
         }
         .width('100%')
         .padding({ left: PAD, right: PAD, bottom: 4 })
