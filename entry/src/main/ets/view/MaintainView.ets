@@ -516,7 +516,7 @@ export struct MaintainView {
               }, (mi: MemberInfo) => mi.id + '-' + mi.name)
             }
             .width('100%')
-            Text('切换视角后，余额、流水、统计都只看这个人的账；总余额是全部合伙人的合计，不受视角影响。')
+            Text('切换视角后，余额、流水、统计都只看这个人的账，新记的账也默认记在他名下；总余额是全部合伙人的合计。')
               .fontSize(FONT_SUB)
               .fontColor(COL_SUB)
               .width('100%')

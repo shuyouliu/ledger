@@ -70,11 +70,10 @@ export struct HomeView {
     }
   }
 
-  /** 切视角时归属跟着切过去，记谁的账就默认记在谁名下 */
+  /** 切视角时归属跟着切过去，记账默认记在当前视角的人名下 */
   onScopeChanged(): void {
-    if (this.scope !== SCOPE_ALL) {
-      this.payer = this.scope;
-    }
+    this.payer = (this.scope !== SCOPE_ALL) ? this.scope : Store.defaultMemberId();
+    this.hint = '';
   }
 
   private memberList(): MemberInfo[] {
@@ -144,6 +143,10 @@ export struct HomeView {
 
   private submit(): void {
     const raw: string = this.input.trim();
+    if (raw.length === 0) {
+      this.hint = '';
+      return;
+    }
     // 类型决定符号：收入/出资为正，支出/转账（钱被取走）为负
     const positive: boolean = this.entryKind === 'income' || this.entryKind === 'capital';
     const signed: string = (positive ? '+' : '-') + raw;
@@ -157,8 +160,10 @@ export struct HomeView {
       return;
     }
     if (this.payer.length === 0) {
-      this.hint = this.entryKind === 'capital' ? '先选是谁出资' :
-        (this.entryKind === 'transfer' ? '先选从谁那里转出' : '先选这条记在谁名下');
+      this.payer = Store.defaultMemberId();
+    }
+    if (this.payer.length === 0) {
+      this.hint = '先在维护页加一个合伙人';
       return;
     }
     if (this.entryKind === 'transfer') {
@@ -200,17 +205,6 @@ export struct HomeView {
     return '转账';
   }
 
-  /** 归属行的标题：支出/收入=记在，出资=出资人，转账=从 */
-  private payerLabel(): string {
-    if (this.entryKind === 'capital') {
-      return '出资人';
-    }
-    if (this.entryKind === 'transfer') {
-      return '从';
-    }
-    return '记在';
-  }
-
   /** 当前视角下这条账是不是「别人转给我的」 */
   private isIncoming(e: Entry): boolean {
     return e.kind === 'transfer' && this.scope !== SCOPE_ALL &&
@@ -220,15 +214,6 @@ export struct HomeView {
   /** 列表里显示的金额：转入视角看成「收到」，其余按原符号 */
   private rowCents(e: Entry): number {
     return this.isIncoming(e) ? -e.cents : e.cents;
-  }
-
-  /** 转账标签：转出方看「转给 X」，收方看「来自 X」 */
-  private transferLabel(e: Entry): string {
-    if (this.isIncoming(e)) {
-      return '来自 ' + Store.memberName(e.member);
-    }
-    const to: string = (typeof e.toMember === 'string') ? e.toMember : '';
-    return '转给 ' + Store.memberName(to);
   }
 
   /** 把账目拍平成「日期头 + 记录」的连续列表 */
@@ -267,15 +252,15 @@ export struct HomeView {
   @Builder
   SignBtn(sign: string, k: EntryKind) {
     Text(sign)
-      .fontSize(22)
+      .fontSize(19)
       .fontWeight(FontWeight.Bold)
-      .width(42)
-      .height(46)
+      .width(34)
+      .height(38)
       .textAlign(TextAlign.Center)
       .fontColor(this.entryKind === k ? Color.White : (k === 'income' ? COL_INCOME : COL_EXPENSE))
       .backgroundColor(this.entryKind === k ? (k === 'income' ? COL_INCOME : COL_EXPENSE) : '#E6E8EC')
-      .borderRadius(12)
-      .margin({ right: 8 })
+      .borderRadius(10)
+      .margin({ right: 6 })
       .onClick(() => {
         this.entryKind = k;
         this.hint = '';
@@ -288,7 +273,7 @@ export struct HomeView {
     Text(name)
       .fontSize(FONT_BODY)
       .fontColor(this.selectedCat === name ? COL_ACCENT : COL_TEXT)
-      .backgroundColor(this.selectedCat === name ? COL_ACCENT_BG : COL_CARD)
+      .backgroundColor(this.selectedCat === name ? COL_ACCENT_BG : '#EEF0F3')
       .padding({ left: 14, right: 14, top: 7, bottom: 7 })
       .borderRadius(16)
       .margin({ right: 8 })
@@ -317,7 +302,7 @@ export struct HomeView {
     Text(mi.name)
       .fontSize(FONT_SUB)
       .fontColor(this.toMember === mi.id ? Color.White : COL_SUB)
-      .backgroundColor(this.toMember === mi.id ? COL_ACCENT : COL_CARD)
+      .backgroundColor(this.toMember === mi.id ? COL_ACCENT : '#EEF0F3')
       .padding({ left: 12, right: 12, top: 6, bottom: 6 })
       .borderRadius(12)
       .margin({ right: 8 })
@@ -427,29 +412,6 @@ export struct HomeView {
         .width('100%')
         .margin({ bottom: 10 })
 
-        // 这条账记在谁名下：支出/收入=记账人，出资=出资人，转账=转出方
-        // 只有一个合伙人时没有选的必要，整行省掉
-        if (this.memberList().length > 1) {
-          Row() {
-            Text(this.payerLabel())
-              .fontSize(FONT_SUB)
-              .fontColor(COL_SUB)
-              .margin({ right: 10 })
-            Scroll() {
-              Row() {
-                ForEach(this.memberList(), (mi: MemberInfo) => {
-                  this.PayerChip(mi);
-                }, (mi: MemberInfo) => 'p' + mi.id + '-' + mi.name)
-              }
-            }
-            .scrollable(ScrollDirection.Horizontal)
-            .scrollBar(BarState.Off)
-            .layoutWeight(1)
-          }
-          .width('100%')
-          .margin({ bottom: 8 })
-        }
-
         if (this.entryKind === 'transfer') {
           Row() {
             Text('转给')
@@ -472,10 +434,11 @@ export struct HomeView {
         }
 
         Row() {
-          TextInput({ text: this.input, placeholder: '金额，如 100.50，可带备注' })
+          TextInput({ text: this.input, placeholder: '输入金额，如 100.50，可带备注' })
             .fontSize(FONT_BODY)
             .backgroundColor(COL_BG)
-            .borderRadius(RADIUS)
+            .borderRadius(12)
+            .border({ width: 1.5, color: COL_ACCENT })
             .padding({ left: 14, right: 14 })
             .height(46)
             .layoutWeight(1)
@@ -522,7 +485,10 @@ export struct HomeView {
         .width('100%')
         .margin({ top: 10 })
       }
-      .padding({ left: PAD, right: PAD, top: 12, bottom: 12 })
+      .padding({ left: PAD, right: PAD, top: 12, bottom: 14 })
+      .backgroundColor(COL_CARD)
+      .borderRadius(RADIUS)
+      .margin({ left: PAD, right: PAD, top: 10 })
 
       // ---- 明细范围切换 ----
       Row() {
@@ -578,28 +544,12 @@ export struct HomeView {
                       .backgroundColor(COL_ACCENT_BG)
                       .borderRadius(6)
                       .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                    Text(Store.memberName(row.entry.member))
-                      .fontSize(FONT_SUB)
-                      .fontColor(COL_SUB)
-                      .backgroundColor(COL_BG)
-                      .borderRadius(6)
-                      .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                      .margin({ left: 6 })
                     Text(this.kindLabel(row.entry.kind))
                       .fontSize(FONT_SUB)
                       .fontColor(COL_SUB)
                       .borderRadius(6)
                       .padding({ left: 6, right: 6, top: 2, bottom: 2 })
                       .margin({ left: 6 })
-                    if (row.entry.kind === 'transfer') {
-                      Text(this.transferLabel(row.entry))
-                        .fontSize(FONT_SUB)
-                        .fontColor(COL_ACCENT)
-                        .backgroundColor(COL_ACCENT_BG)
-                        .borderRadius(6)
-                        .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                        .margin({ left: 6 })
-                    }
                     Text(row.entry.note)
                       .fontSize(FONT_BODY)
                       .fontColor(COL_TEXT)
@@ -688,7 +638,7 @@ export struct HomeView {
               Text('出资')
                 .fontSize(FONT_BODY)
                 .fontColor(this.entryKind === 'capital' ? COL_ACCENT : COL_TEXT)
-              Text('把钱投进共同资金池，要选是谁出的')
+              Text('把钱投进共同资金池，记在当前视角的人名下')
                 .fontSize(FONT_SUB)
                 .fontColor(COL_SUB)
                 .margin({ top: 4 })
