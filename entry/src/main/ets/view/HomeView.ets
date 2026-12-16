@@ -163,7 +163,20 @@ export struct HomeView {
     if (this.scope === SCOPE_ALL) {
       return '总余额';
     }
-    return Store.memberName(this.scope) + ' 的余额';
+    return this.memberLabel(this.scope) + ' 的余额';
+  }
+
+  /** 按 id 取名：查本组件的 members（响应式），改名/导入后标题跟着变 */
+  private memberLabel(id: string): string {
+    if (id.length === 0) {
+      return '总余额';
+    }
+    for (let i = 0; i < this.members.length; i++) {
+      if (this.members[i].id === id) {
+        return this.members[i].name;
+      }
+    }
+    return id;
   }
 
   /** 当前可见的明细：当月，或全部 */

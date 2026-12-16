@@ -89,9 +89,19 @@ export struct StatsView {
       s += ' · ' + e.cat;
     }
     if (e.kind === 'transfer') {
-      s += ' · 转给 ' + Store.memberName(e.toMember === undefined ? '' : e.toMember);
+      s += ' · 转给 ' + this.memberLabel(e.toMember === undefined ? '' : e.toMember);
     }
     return s;
+  }
+
+  /** 按 id 取名：查本组件的 members（响应式），改名/导入后跟着变 */
+  private memberLabel(id: string): string {
+    for (let i = 0; i < this.members.length; i++) {
+      if (this.members[i].id === id) {
+        return this.members[i].name;
+      }
+    }
+    return id;
   }
 
   /** 筛选条的顺序 */
@@ -626,6 +636,8 @@ export struct StatsView {
       }
       }
       .width('100%')
+      // 内容不足一屏时也从顶部排，避免筛选后整页缩到中间留白
+      .constraintSize({ minHeight: '100%' })
       .padding({ bottom: 24 })
     }
     .width('100%')
