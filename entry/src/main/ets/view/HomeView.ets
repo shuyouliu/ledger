@@ -74,6 +74,10 @@ export struct HomeView {
   onScopeChanged(): void {
     this.payer = (this.scope !== SCOPE_ALL) ? this.scope : Store.defaultMemberId();
     this.hint = '';
+    // 换人之后，上一次选的「转账 / 出资」和转入方要复位，否则会停在
+    // 「转给自己」这种无效状态，点记一笔只会报错
+    this.entryKind = 'expense';
+    this.toMember = '';
   }
 
   private memberList(): MemberInfo[] {
@@ -176,7 +180,8 @@ export struct HomeView {
         return;
       }
       // 只记一条：钱从共用资金池里被转出方取走，余额随之减少
-      Store.add(-r.cents, this.selectedCat, r.note, Date.now(), this.payer, 'transfer', this.toMember);
+      // r.cents 已由 parseInput 带上符号（transfer 走 negative 分支，必为负），不要再取反
+      Store.add(r.cents, this.selectedCat, r.note, Date.now(), this.payer, 'transfer', this.toMember);
     } else {
       Store.add(r.cents, this.selectedCat, r.note, Date.now(), this.payer, this.entryKind, '');
     }
