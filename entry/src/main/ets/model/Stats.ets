@@ -193,6 +193,10 @@ export function sumByCategory(entries: Entry[], month: string): CatSum[] {
     if (month.length > 0 && monthKey(e.ts) !== month) {
       continue;
     }
+    // 出资和转账不挂分类，也不该占据分类汇总的位置
+    if (e.kind !== 'expense' && e.kind !== 'income') {
+      continue;
+    }
     const key: string = (e.cat.length > 0) ? e.cat : '未分类';
     let s: CatSum | undefined = map.get(key);
     if (s === undefined) {
@@ -423,7 +427,7 @@ export function monthlyTrend(entries: Entry[], n: number): MonthTrend[] {
   }
   const map: Map<string, MonthTrend> = new Map<string, MonthTrend>();
   for (let i = 0; i < keys.length; i++) {
-    map.set(keys[i], { month: keys[i], income: 0, expense: 0 });
+    map.set(keys[i], { month: keys[i], income: 0, expense: 0, capital: 0, transfer: 0 });
   }
   for (let i = 0; i < entries.length; i++) {
     const e: Entry = entries[i];
@@ -436,6 +440,10 @@ export function monthlyTrend(entries: Entry[], n: number): MonthTrend[] {
       s.income += e.cents;
     } else if (e.kind === 'expense' && e.cents < 0) {
       s.expense += -e.cents;
+    } else if (e.kind === 'capital') {
+      s.capital += Math.abs(e.cents);
+    } else if (e.kind === 'transfer') {
+      s.transfer += Math.abs(e.cents);
     }
   }
   const out: MonthTrend[] = [];

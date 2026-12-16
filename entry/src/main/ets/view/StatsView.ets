@@ -6,7 +6,7 @@ import {
   periodStats, shiftMonth, sumByCategory, sumByYear, sumKind, sumPeriod
 } from '../model/Stats';
 import {
-  COL_ACCENT, COL_ACCENT_BG, COL_CARD, COL_EXPENSE, COL_INCOME,
+  COL_ACCENT, COL_ACCENT_BG, COL_CARD, COL_EXPENSE, COL_INCOME, COL_WARN,
   COL_SUB, COL_TEXT, FONT_BODY, FONT_SUB, PAD, RADIUS
 } from './Theme';
 import { SumCell, StatCell, TrendItem, YearRow } from './Cells';
@@ -29,6 +29,8 @@ export struct StatsView {
   @State showMonthList: boolean = false;
   /** 流水类型筛选：all / expense / income / capital / transfer */
   @State kindFilter: string = 'all';
+  /** 趋势区间：6 个月或 12 个月（1 年） */
+  @State trendMonths: number = 6;
 
   private memberList(): MemberInfo[] {
     return this.members;
@@ -111,10 +113,10 @@ export struct StatsView {
   }
 
   private trend(): MonthTrend[] {
-    return monthlyTrend(this.scoped(), 6);
+    return monthlyTrend(this.scoped(), this.trendMonths);
   }
 
-  /** 趋势条形最大基数（收入/支出取大，避免除 0） */
+  /** 趋势条形最大基数（四个维度取大，避免除 0） */
   private trendMax(): number {
     let max: number = 1;
     const t: MonthTrend[] = this.trend();
@@ -124,6 +126,12 @@ export struct StatsView {
       }
       if (t[i].expense > max) {
         max = t[i].expense;
+      }
+      if (t[i].capital > max) {
+        max = t[i].capital;
+      }
+      if (t[i].transfer > max) {
+        max = t[i].transfer;
       }
     }
     return max;
@@ -145,6 +153,22 @@ export struct StatsView {
   private barRatio(v: number): string {
     const r: number = this.trendMax() > 0 ? v / this.trendMax() : 0;
     return Math.round(r * 100).toString() + '%';
+  }
+
+  @Builder
+  LegendDot(color: string, label: string) {
+    Row() {
+      Row()
+        .width(8)
+        .height(8)
+        .backgroundColor(color)
+        .borderRadius(4)
+        .margin({ right: 4 })
+      Text(label)
+        .fontSize(FONT_SUB)
+        .fontColor(COL_SUB)
+    }
+    .margin({ right: 12 })
   }
 
   @Builder
@@ -264,7 +288,8 @@ export struct StatsView {
   }
 
   build() {
-    Column() {
+    Scroll() {
+      Column() {
       // ---- 视角 + 时间段切换 ----
       Row() {
         Row() {
@@ -464,32 +489,58 @@ export struct StatsView {
       .borderRadius(RADIUS)
       .margin({ left: PAD, right: PAD, bottom: 12 })
 
-      // ---- 近 6 个月收支趋势 ----
+      // ---- 近 6 个月 / 近 1 年收支趋势（含出资、转账） ----
       Column() {
         Row() {
-          Text('近 6 个月收支')
+          Text(this.trendMonths === 12 ? '近 1 年收支' : '近 6 个月收支')
             .fontSize(FONT_BODY)
             .fontColor(COL_TEXT)
             .layoutWeight(1)
-          Row() {
-            Row().width(8).height(8).backgroundColor(COL_INCOME).borderRadius(4).margin({ right: 4 })
-            Text('收入').fontSize(FONT_SUB).fontColor(COL_SUB)
-            Row().width(8).height(8).backgroundColor(COL_EXPENSE).borderRadius(4).margin({ left: 10, right: 4 })
-            Text('支出').fontSize(FONT_SUB).fontColor(COL_SUB)
-          }
+          Text('6个月')
+            .fontSize(FONT_SUB)
+            .fontColor(this.trendMonths === 6 ? Color.White : COL_SUB)
+            .backgroundColor(this.trendMonths === 6 ? COL_ACCENT : '#EDEFF2')
+            .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+            .borderRadius(10)
+            .onClick(() => {
+              this.trendMonths = 6;
+            })
+          Text('1年')
+            .fontSize(FONT_SUB)
+            .fontColor(this.trendMonths === 12 ? Color.White : COL_SUB)
+            .backgroundColor(this.trendMonths === 12 ? COL_ACCENT : '#EDEFF2')
+            .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+            .borderRadius(10)
+            .margin({ left: 6 })
+            .onClick(() => {
+              this.trendMonths = 12;
+            })
         }
         .width('100%')
-        .margin({ bottom: 10 })
+        .margin({ bottom: 8 })
 
-        ForEach(this.trend(), (t: MonthTrend) => {
-          TrendItem({
-            monthLabel: this.monthShort(t.month),
-            income: t.income,
-            expense: t.expense,
-            incomeRatio: this.barRatio(t.income),
-            expenseRatio: this.barRatio(t.expense)
-          })
-        }, (t: MonthTrend) => t.month + '-' + t.income.toString() + '-' + t.expense.toString())
+        Row() {
+          this.LegendDot(COL_INCOME, '收入')
+          this.LegendDot(COL_EXPENSE, '支出')
+          this.LegendDot(COL_ACCENT, '出资')
+          this.LegendDot(COL_WARN, '转账')
+        }
+        .width('100%')
+        .margin({ bottom: 8 })
+
+        Column() {
+          ForEach(this.trend(), (t: MonthTrend) => {
+            TrendItem({
+              monthLabel: this.monthShort(t.month),
+              income: t.income,
+              expense: t.expense,
+              capital: t.capital,
+              transfer: t.transfer
+            })
+          }, (t: MonthTrend) => t.month + '-' + t.income.toString() + '-' + t.expense.toString() +
+            '-' + t.capital.toString() + '-' + t.transfer.toString())
+        }
+        .width('100%')
       }
       .width('100%')
       .padding({ left: PAD, right: PAD, bottom: 4 })
@@ -514,18 +565,14 @@ export struct StatsView {
 
       // ---- 分类汇总 ----
       if (this.kindFilter === 'all') {
-        List() {
+        Column() {
           ForEach(this.catSums(), (s: CatSum) => {
-            ListItem() {
-              this.CatRow(s);
-            }
+            this.CatRow(s);
           }, (s: CatSum) => 'c' + s.cat + '-' + s.income.toString() + '-' + s.expense.toString() +
             '-' + s.count.toString())
         }
         .width('100%')
-        .layoutWeight(1)
         .padding({ left: PAD, right: PAD })
-        .scrollBar(BarState.Off)
 
         if (this.catSums().length === 0) {
           Text('这个时间段还没有账目')
@@ -535,17 +582,13 @@ export struct StatsView {
         }
       } else {
         // ---- 单一类型明细：备注、分类、日期、金额 ----
-        List() {
+        Column() {
           ForEach(this.detailList(), (e: Entry) => {
-            ListItem() {
-              this.DetailRow(e);
-            }
+            this.DetailRow(e);
           }, (e: Entry) => 'q' + e.id.toString() + '-' + e.cents.toString() + '-' + e.note + '-' + e.cat)
         }
         .width('100%')
-        .layoutWeight(1)
         .padding({ left: PAD, right: PAD })
-        .scrollBar(BarState.Off)
 
         if (this.detailList().length === 0) {
           Text('这个时间段没有' + this.kindName(this.kindFilter) + '记录')
@@ -554,10 +597,14 @@ export struct StatsView {
             .margin({ bottom: 24 })
         }
       }
+      }
+      .width('100%')
+      .padding({ bottom: 24 })
     }
     .width('100%')
     .height('100%')
     .backgroundColor('#F2F3F5')
+    .scrollBar(BarState.Off)
     // 数据一变就整页重建，避免 ForEach 复用旧节点导致金额停在旧值
     .id('stats-' + this.dataTick.toString() + '-' + this.entries.length.toString())
   }

@@ -1,6 +1,6 @@
 import { fmtPlain, fmtSigned } from '../model/Fmt';
 import {
-  COL_CARD, COL_EXPENSE, COL_INCOME, COL_SUB, COL_TEXT,
+  COL_ACCENT, COL_CARD, COL_EXPENSE, COL_INCOME, COL_SUB, COL_TEXT, COL_WARN,
   FONT_BODY, FONT_SUB, RADIUS
 } from './Theme';
 
@@ -56,72 +56,49 @@ export struct StatCell {
   }
 }
 
-/** 近 6 个月趋势里的一行：条形宽度由调用方算好传进来 */
+/** 逐月趋势里的一行：收入/支出/出资/转账四个维度，紧凑单行 */
 @Component
 export struct TrendItem {
   @Prop monthLabel: string = '';
   @Prop income: number = 0;
   @Prop expense: number = 0;
-  @Prop incomeRatio: string = '0%';
-  @Prop expenseRatio: string = '0%';
+  @Prop capital: number = 0;
+  @Prop transfer: number = 0;
 
   build() {
-    Column() {
-      Row() {
-        Text(this.monthLabel)
+    Row() {
+      Text(this.monthLabel)
+        .fontSize(FONT_SUB)
+        .fontColor(COL_SUB)
+        .width(48)
+      Blank()
+      Text('收 ' + fmtPlain(this.income))
+        .fontSize(FONT_SUB)
+        .fontColor(COL_INCOME)
+        .margin({ left: 6 })
+      Text('支 ' + fmtPlain(this.expense))
+        .fontSize(FONT_SUB)
+        .fontColor(COL_EXPENSE)
+        .margin({ left: 6 })
+      // 出资和转账平时是 0，有数才显示，避免整屏都是 0
+      if (this.capital > 0) {
+        Text('资 ' + fmtPlain(this.capital))
           .fontSize(FONT_SUB)
-          .fontColor(COL_SUB)
-          .layoutWeight(1)
-        Text('收 ' + fmtPlain(this.income))
+          .fontColor(COL_ACCENT)
+          .margin({ left: 6 })
+      }
+      if (this.transfer > 0) {
+        Text('转 ' + fmtPlain(this.transfer))
           .fontSize(FONT_SUB)
-          .fontColor(COL_INCOME)
-          .margin({ left: 10 })
-        Text('支 ' + fmtPlain(this.expense))
-          .fontSize(FONT_SUB)
-          .fontColor(COL_EXPENSE)
-          .margin({ left: 10 })
+          .fontColor(COL_WARN)
+          .margin({ left: 6 })
       }
-      .width('100%')
-
-      Row() {
-        Blank()
-        Stack({ alignContent: Alignment.Start }) {
-          Row()
-            .width(this.incomeRatio)
-            .height(8)
-            .backgroundColor(COL_INCOME)
-            .borderRadius(4)
-        }
-        .width('60%')
-        .height(8)
-        .backgroundColor('#EEF1F4')
-        .borderRadius(4)
-      }
-      .width('100%')
-      .margin({ top: 4 })
-
-      Row() {
-        Blank()
-        Stack({ alignContent: Alignment.Start }) {
-          Row()
-            .width(this.expenseRatio)
-            .height(8)
-            .backgroundColor(COL_EXPENSE)
-            .borderRadius(4)
-        }
-        .width('60%')
-        .height(8)
-        .backgroundColor('#EEF1F4')
-        .borderRadius(4)
-      }
-      .width('100%')
-      .margin({ top: 4 })
     }
     .width('100%')
-    .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+    .padding({ left: 14, right: 14, top: 10, bottom: 10 })
     .backgroundColor(COL_CARD)
     .borderRadius(RADIUS)
-    .margin({ bottom: 8 })
+    .margin({ bottom: 6 })
   }
 }
 

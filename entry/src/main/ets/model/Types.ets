@@ -105,6 +105,8 @@ export interface MonthTrend {
   month: string;
   income: number;  // 分
   expense: number;  // 分，正数
+  capital: number;  // 分，当月出资合计（正数）
+  transfer: number; // 分，当月转账金额合计（正数，不分方向）
 }
 
 /** 按年度汇总 */
