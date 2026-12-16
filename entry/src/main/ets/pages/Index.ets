@@ -25,6 +25,8 @@ struct Index {
   @State isNew: boolean = false;
   /** 数据版本号：每次账目/分类/成员变化自增，下发给各子页面强制重算 */
   @State dataTick: number = 0;
+  /** 当前账目名：切账目后要刷新首页标题 */
+  @State bookName: string = '';
 
   aboutToAppear(): void {
     Store.init(getContext(this));
@@ -44,6 +46,7 @@ struct Index {
     if (ids.indexOf(this.scope) < 0) {
       this.scope = ids.length > 0 ? ids[0] : SCOPE_ALL;
     }
+    this.bookName = Store.currentBookName();
     this.dataTick++;
   }
 
@@ -87,6 +90,7 @@ struct Index {
               members: $members,
               scope: this.scope,
               dataTick: this.dataTick,
+              bookName: this.bookName,
               onScope: (v: ViewScope) => {
                 this.scope = v;
               },

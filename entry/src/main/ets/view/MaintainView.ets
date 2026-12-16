@@ -1,4 +1,4 @@
-import { Store } from '../model/Store';
+import { Store, ArchiveResult } from '../model/Store';
 import { BookInfo, Entry, MemberInfo, ViewScope } from '../model/Types';
 import { capitalOf, memberBalance } from '../model/Stats';
 import { fmtPlain } from '../model/Fmt';
@@ -70,6 +70,17 @@ export struct MaintainView {
   /** 某成员当前余额（出资 + 自己收支 + 转入 - 转出） */
   private memberNow(id: string): number {
     return memberBalance(this.entries, id);
+  }
+
+  /** 是否已经有归档账目：有的话「出资」只是当前账目这一段的累计 */
+  private hasArchiveBook(): boolean {
+    const list: BookInfo[] = Store.listBooks();
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].name.indexOf('前归档') >= 0) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private stamp(): string {
@@ -241,6 +252,43 @@ export struct MaintainView {
    * 清空全部数据：换手机、送修前把本机上的账目和账号密码删干净。
    * 三步弹窗里直接给一个「先备份」，避免用户点完才发现备份入口在上一层。
    */
+  /**
+   * 归档旧流水：把若干个月之前的流水搬到独立账目，实时账目只留近期。
+   * 账号全部留在当前账目；归档前提示先备份。
+   */
+  private confirmArchive(): void {
+    promptAction.showDialog({
+      title: '归档旧流水',
+      message: '选定月份之前的流水会搬到一本独立的归档账目，当前账目只留最近的流水，账号不会搬走。\n建议先点「备份到手机下载」，把当前数据整份存一份再归档。',
+      buttons: [
+        { text: '取消', color: COL_SUB },
+        { text: '保留近 6 个月', color: COL_ACCENT },
+        { text: '保留近 3 个月', color: COL_ACCENT }
+      ]
+    }).then((res: promptAction.ShowDialogSuccessResponse) => {
+      if (res.index === 1) {
+        this.doArchive(6);
+      } else if (res.index === 2) {
+        this.doArchive(3);
+      }
+    }).catch((err: BusinessError) => {
+      // 弹窗被拦截时不做任何操作
+    });
+  }
+
+  private doArchive(months: number): void {
+    const r: ArchiveResult = Store.archiveBefore(months);
+    this.refreshBooks();
+    this.refresh();
+    if (!r.ok) {
+      this.err = '这之前还没有可归档的流水';
+      this.toast = '';
+      return;
+    }
+    this.err = '';
+    this.toast = '已归档 ' + r.moved.toString() + ' 笔到「' + r.bookName + '」，切到这本账目可以查看';
+  }
+
   private confirmClearAll(): void {
     promptAction.showDialog({
       title: '清空全部数据？',
@@ -471,7 +519,8 @@ export struct MaintainView {
             Text(mi.name)
               .fontSize(FONT_BODY)
               .fontColor(COL_TEXT)
-            Text('出资 ' + fmtPlain(this.memberCapital(mi.id)) + ' · 余额 ' + fmtPlain(this.memberNow(mi.id)))
+            Text((this.hasArchiveBook() ? '本期出资 ' : '出资 ') +
+              fmtPlain(this.memberCapital(mi.id)) + ' · 余额 ' + fmtPlain(this.memberNow(mi.id)))
               .fontSize(FONT_SUB)
               .fontColor(COL_SUB)
               .margin({ top: 3 })
@@ -626,6 +675,12 @@ export struct MaintainView {
           this.SectionTitle('分类')
           this.ActionRow('分类维护', '新增、改名或删除收支分类', () => {
             this.onManageCats();
+          }, false)
+
+          // ---- 归档：实时账目只留近期流水，旧流水搬进独立账目 ----
+          this.SectionTitle('归档旧流水')
+          this.ActionRow('归档 6 个月前的流水', '旧流水搬进独立账目，当前账目只留近 6 个月；账号全部保留', () => {
+            this.confirmArchive();
           }, false)
 
           // ---- 备份与恢复：只保留这一套 ----

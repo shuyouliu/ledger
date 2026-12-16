@@ -1,15 +1,16 @@
 import { CatSum, Entry, KindSum, MonthTrend, PeriodStats, PeriodSum, ViewScope, YearSum } from './Types';
 import { monthKey } from './Fmt';
 
-/** 统计页的流水类型筛选：'all' 表示不筛 */
+/** 统计页的流水类型筛选：'all' 表示不筛（期初结转不进列表） */
 export function filterKind(entries: Entry[], kind: string): Entry[] {
-  if (kind === 'all' || kind.length === 0) {
-    return entries;
-  }
   const out: Entry[] = [];
   for (let i = 0; i < entries.length; i++) {
-    if (entries[i].kind === kind) {
-      out.push(entries[i]);
+    const e: Entry = entries[i];
+    if (e.kind === 'opening') {
+      continue;
+    }
+    if (kind === 'all' || kind.length === 0 || e.kind === kind) {
+      out.push(e);
     }
   }
   return out;
@@ -24,6 +25,9 @@ export function sumKind(entries: Entry[], month: string, kind: string): KindSum 
   let count: number = 0;
   for (let i = 0; i < entries.length; i++) {
     const e: Entry = entries[i];
+    if (e.kind === 'opening') {
+      continue;
+    }
     if (kind !== 'all' && kind.length > 0 && e.kind !== kind) {
       continue;
     }
@@ -229,6 +233,9 @@ export function sumByCategory(entries: Entry[], month: string): CatSum[] {
 export function allMonths(entries: Entry[]): string[] {
   const map: Map<string, number> = new Map<string, number>();
   for (let i = 0; i < entries.length; i++) {
+    if (entries[i].kind === 'opening') {
+      continue;
+    }
     const k: string = monthKey(entries[i].ts);
     if (!map.has(k)) {
       map.set(k, 1);
@@ -267,6 +274,9 @@ export function entriesOfCategory(entries: Entry[], cat: string, month: string):
   const out: Entry[] = [];
   for (let i = 0; i < entries.length; i++) {
     const e: Entry = entries[i];
+    if (e.kind === 'opening') {
+      continue;
+    }
     if (month.length > 0 && monthKey(e.ts) !== month) {
       continue;
     }
@@ -345,6 +355,9 @@ export function entriesOfMonth(entries: Entry[], month: string): Entry[] {
   const out: Entry[] = [];
   for (let i = 0; i < entries.length; i++) {
     const e: Entry = entries[i];
+    if (e.kind === 'opening') {
+      continue;
+    }
     if (month.length === 0 || monthKey(e.ts) === month) {
       out.push(e);
     }
@@ -357,6 +370,9 @@ export function sumByYear(entries: Entry[]): YearSum[] {
   const map: Map<string, YearSum> = new Map<string, YearSum>();
   for (let i = 0; i < entries.length; i++) {
     const e: Entry = entries[i];
+    if (e.kind === 'opening') {
+      continue;
+    }
     const y: string = new Date(e.ts).getFullYear().toString();
     let s: YearSum | undefined = map.get(y);
     if (s === undefined) {
@@ -369,10 +385,11 @@ export function sumByYear(entries: Entry[]): YearSum[] {
     } else if (e.kind === 'expense' && e.cents < 0) {
       s.expense += -e.cents;
     }
-    s.net += e.cents;
   }
   const out: YearSum[] = [];
   map.forEach((v: YearSum) => {
+    // 年度净额口径 = 收入 - 支出；出资、转账、归档结转都不进这个数
+    v.net = v.income - v.expense;
     out.push(v);
   });
   out.sort((a: YearSum, b: YearSum): number => b.year.localeCompare(a.year));
@@ -389,6 +406,9 @@ export function periodStats(entries: Entry[], month: string): PeriodStats {
   for (let i = 0; i < entries.length; i++) {
     const e: Entry = entries[i];
     if (month.length > 0 && monthKey(e.ts) !== month) {
+      continue;
+    }
+    if (e.kind === 'opening') {
       continue;
     }
     if (e.kind === 'income' && e.cents >= 0) {

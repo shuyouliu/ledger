@@ -31,6 +31,8 @@ export struct HomeView {
   @Prop @Watch('onScopeChanged') scope: ViewScope = SCOPE_ALL;
   /** 数据版本号：父级数据变化后自增，触发本页重算 */
   @Prop dataTick: number = 0;
+  /** 当前账目名，由父级传入，切账目后标题跟着变 */
+  @Prop bookName: string = '';
   onScope: (v: ViewScope) => void = () => {
   };
   @State input: string = '';
@@ -41,6 +43,8 @@ export struct HomeView {
   @State payer: Member = '';
   @State toMember: Member = '';
   @State entryKind: EntryKind = 'expense';
+  /** 列表一次渲染多少条：账目上千时先只渲染一屏多一点，滚到底再追加，避免首帧卡顿 */
+  @State rowLimit: number = 120;
   onEdit: (e: Entry) => void = () => {
   };
   /** 本地账目变更后通知父级刷新数据版本号 */
@@ -96,6 +100,7 @@ export struct HomeView {
 
   /** 切视角时归属跟着切过去，记账默认记在当前视角的人名下 */
   onScopeChanged(): void {
+    this.rowLimit = 120;
     this.payer = (this.scope !== SCOPE_ALL) ? this.scope : Store.defaultMemberId();
     this.hint = '';
     // 换人之后，上一次选的「转账 / 出资」和转入方要复位，否则会停在
@@ -232,6 +237,9 @@ export struct HomeView {
     if (k === 'capital') {
       return '出资';
     }
+    if (k === 'opening') {
+      return '结转';
+    }
     return '转账';
   }
 
@@ -246,11 +254,20 @@ export struct HomeView {
     return this.isIncoming(e) ? -e.cents : e.cents;
   }
 
+  /** 只取前 rowLimit 条，剩下的滚到底再加载 */
+  private capped(): Entry[] {
+    const list: Entry[] = this.visible();
+    if (list.length > this.rowLimit) {
+      return list.slice(0, this.rowLimit);
+    }
+    return list;
+  }
+
   /** 把账目拍平成「日期头 + 记录」的连续列表 */
   private buildRows(): ListRow[] {
     const rows: ListRow[] = [];
     let lastDay: string = '';
-    const list: Entry[] = this.visible();
+    const list: Entry[] = this.capped();
     for (let i = 0; i < list.length; i++) {
       const e: Entry = list[i];
       const day: string = fmtDayLabel(e.ts);
@@ -368,16 +385,19 @@ export struct HomeView {
 
   @Builder
   DeleteBtn(e: Entry) {
-    Button('删除')
-      .type(ButtonType.Normal)
-      .fontSize(FONT_BODY)
-      .fontColor('#FFFFFF')
-      .backgroundColor(COL_EXPENSE)
-      .height('100%')
-      .width(76)
-      .onClick(() => {
-        this.removeEntry(e);
-      })
+    // 结转记录是归档留下的基数，删掉余额就对不上了，不给删除入口
+    if (e.kind !== 'opening') {
+      Button('删除')
+        .type(ButtonType.Normal)
+        .fontSize(FONT_BODY)
+        .fontColor('#FFFFFF')
+        .backgroundColor(COL_EXPENSE)
+        .height('100%')
+        .width(76)
+        .onClick(() => {
+          this.removeEntry(e);
+        })
+    }
   }
 
   build() {
@@ -386,7 +406,7 @@ export struct HomeView {
       // ---- 本月汇总 ----
       Column() {
         Row() {
-          Text('账目 · ' + Store.currentBookName())
+          Text('账目 · ' + (this.bookName.length > 0 ? this.bookName : Store.currentBookName()))
             .fontSize(11)
             .fontColor(COL_SUB)
             .layoutWeight(1)
@@ -548,6 +568,7 @@ export struct HomeView {
             .borderRadius(12)
             .onClick(() => {
               this.range = 'month';
+              this.rowLimit = 120;
             })
           Text('全部')
             .fontSize(FONT_SUB)
@@ -558,6 +579,7 @@ export struct HomeView {
             .margin({ left: 8 })
             .onClick(() => {
               this.range = 'all';
+              this.rowLimit = 120;
             })
         }
       }
@@ -621,7 +643,10 @@ export struct HomeView {
               .backgroundColor(COL_CARD)
               .borderRadius(RADIUS)
               .onClick(() => {
-                this.onEdit(row.entry);
+                // 结转记录只读，点开也没有可改的东西
+                if (row.entry.kind !== 'opening') {
+                  this.onEdit(row.entry);
+                }
               })
             }
             .swipeAction({ end: this.DeleteBtn(row.entry) })
@@ -631,6 +656,25 @@ export struct HomeView {
           ? ('d' + row.day)
           : ('e' + row.entry.id.toString() + '-' + row.entry.cents.toString() + '-' + row.entry.cat +
             '-' + row.entry.note + '-' + row.entry.ts.toString()))
+
+        // 上千笔时不让整份列表一次进内存：先渲染 120 条，滚到底再追加
+        if (this.visible().length > this.rowLimit) {
+          ListItem() {
+            Row() {
+              Text('已显示 ' + this.rowLimit.toString() + ' / ' + this.visible().length.toString() +
+                ' 条，点这里再加载 200 条')
+                .fontSize(FONT_SUB)
+                .fontColor(COL_ACCENT)
+                .textAlign(TextAlign.Center)
+                .width('100%')
+                .padding({ top: 12, bottom: 18 })
+            }
+            .width('100%')
+            .onClick(() => {
+              this.rowLimit += 200;
+            })
+          }
+        }
       }
       .width('100%')
       .layoutWeight(1)

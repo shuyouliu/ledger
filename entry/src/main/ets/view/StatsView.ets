@@ -31,6 +31,8 @@ export struct StatsView {
   @State kindFilter: string = 'all';
   /** 趋势区间：6 个月或 12 个月（1 年） */
   @State trendMonths: number = 6;
+  /** 明细列表一次渲染多少条，避免几千笔时首帧卡顿 */
+  @State detailLimit: number = 200;
 
   private memberList(): MemberInfo[] {
     return this.members;
@@ -68,8 +70,17 @@ export struct StatsView {
   }
 
   /** 明细列表：当前视角 + 当前时间段 + 当前类型，Store 已是新的在前 */
-  private detailList(): Entry[] {
+  private detailAll(): Entry[] {
     return filterKind(entriesOfMonth(this.scoped(), this.month), this.kindFilter);
+  }
+
+  /** 只渲染前 detailLimit 条，其余点「加载更多」 */
+  private detailList(): Entry[] {
+    const list: Entry[] = this.detailAll();
+    if (list.length > this.detailLimit) {
+      return list.slice(0, this.detailLimit);
+    }
+    return list;
   }
 
   private detailMeta(e: Entry): string {
@@ -355,6 +366,7 @@ export struct StatsView {
             this.month = '';
             this.showMonthList = false;
             this.expanded = '';
+            this.detailLimit = 200;
           })
 
           ForEach(this.monthList(), (m: string) => {
@@ -376,6 +388,7 @@ export struct StatsView {
               this.month = m;
               this.showMonthList = false;
               this.expanded = '';
+              this.detailLimit = 200;
             })
           }, (m: string) => m)
         }
@@ -397,6 +410,7 @@ export struct StatsView {
               .onClick(() => {
                 this.kindFilter = k;
                 this.expanded = '';
+                this.detailLimit = 200;
               })
           }, (k: string) => 'k' + k)
         }
@@ -590,7 +604,20 @@ export struct StatsView {
         .width('100%')
         .padding({ left: PAD, right: PAD })
 
-        if (this.detailList().length === 0) {
+        if (this.detailAll().length > this.detailLimit) {
+          Text('已显示 ' + this.detailLimit.toString() + ' / ' + this.detailAll().length.toString() +
+            ' 条，点这里再加载 200 条')
+            .fontSize(FONT_SUB)
+            .fontColor(COL_ACCENT)
+            .textAlign(TextAlign.Center)
+            .width('100%')
+            .padding({ top: 10, bottom: 18 })
+            .onClick(() => {
+              this.detailLimit += 200;
+            })
+        }
+
+        if (this.detailAll().length === 0) {
           Text('这个时间段没有' + this.kindName(this.kindFilter) + '记录')
             .fontSize(FONT_SUB)
             .fontColor(COL_SUB)

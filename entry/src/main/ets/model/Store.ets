@@ -5,6 +5,14 @@ import {
   Account, AccountLog, Book, BookInfo, BooksFile, Entry, EntryKind, ImportAccountsResult,
   LedgerData, Member, MemberInfo, SCOPE_ALL
 } from './Types';
+import { memberBalance, poolBalance } from './Stats';
+
+/** 归档结果 */
+export interface ArchiveResult {
+  ok: boolean;
+  moved: number;     // 移出实时账目的流水笔数（不含期初结转）
+  bookName: string;  // 归档账目名称，失败时为空
+}
 
 /** 首次启动时预置的分类，之后在「分类」面板里自己增删改 */
 const DEFAULT_CATS: string[] = ['餐饮', '交通', '购物', '居住', '医疗', '娱乐', '工资', '奖金', '其他'];
@@ -56,6 +64,8 @@ export class Store {
   private static booksPath: string = '';
   private static booksBakPath: string = '';
   private static ready: boolean = false;
+  /** 上次把主文件轮转成备份的日期，用来把「每次写入都读一遍主文件」降到每天一次 */
+  private static lastRotateDay: string = '';
 
   static init(ctx: common.Context): void {
     if (Store.ready) {
@@ -320,7 +330,8 @@ export class Store {
           member = rawMember;
         }
         let kind: EntryKind;
-        if (e.kind === 'expense' || e.kind === 'income' || e.kind === 'capital' || e.kind === 'transfer') {
+        if (e.kind === 'expense' || e.kind === 'income' || e.kind === 'capital' ||
+          e.kind === 'transfer' || e.kind === 'opening') {
           kind = e.kind;
         } else {
           kind = e.cents >= 0 ? 'income' : 'expense';
@@ -422,15 +433,22 @@ export class Store {
     }
   }
 
-  /** 把当前主文件复制成上一份备份，主文件损坏时可从这里恢复 */
+  /** 把当前主文件复制成上一份备份，主文件损坏时可从这里恢复；每天最多轮转一次省 IO */
   private static rotateBackup(): void {
     try {
+      const d: Date = new Date();
+      const day: string = d.getFullYear().toString() + '-' + (d.getMonth() + 1).toString() +
+        '-' + d.getDate().toString();
+      if (Store.lastRotateDay === day) {
+        return;
+      }
       if (!fileIo.accessSync(Store.booksPath)) {
         return;
       }
       const prev: string = Store.readText(Store.booksPath);
       if (prev.length > 0) {
         Store.writeText(BOOKS_BAK, prev);
+        Store.lastRotateDay = day;
       }
     } catch (e) {
       // 轮转失败不影响本次主文件写入
@@ -938,6 +956,104 @@ export class Store {
     }
     Store.save();
     return true;
+  }
+
+  /**
+   * 把若干个月之前的流水搬到一本新账目，当前账目只留最近的流水。
+   * 账号全部留在当前账目（不随归档搬走）。
+   * 为了让每个合伙人的余额和资金池余额在归档后仍然对得上，
+   * 当前账目会补几条「期初结转」（kind = 'opening'）：每个合伙人一条，金额等于
+   * 他在被搬走那部分里的余额；成员之外的历史差额用一条空成员的结转兜住。
+   * @param months 保留最近几个月（3 / 6）
+   */
+  static archiveBefore(months: number): ArchiveResult {
+    const fail: ArchiveResult = { ok: false, moved: 0, bookName: '' };
+    if (months <= 0) {
+      return fail;
+    }
+    const now: Date = new Date();
+    let y: number = now.getFullYear();
+    let mo: number = now.getMonth() - months;
+    while (mo < 0) {
+      mo += 12;
+      y--;
+    }
+    const cut: number = new Date(y, mo, 1, 0, 0, 0, 0).getTime();
+    const src: LedgerData = Store.data;
+    const keep: Entry[] = [];
+    const move: Entry[] = [];
+    let realMoved: number = 0;
+    let maxMovedId: number = 0;
+    for (let i = 0; i < src.entries.length; i++) {
+      const e: Entry = src.entries[i];
+      if (e.kind === 'opening' || e.ts < cut) {
+        move.push(e);
+        if (e.kind !== 'opening') {
+          realMoved++;
+        }
+        if (e.id > maxMovedId) {
+          maxMovedId = e.id;
+        }
+      } else {
+        keep.push(e);
+      }
+    }
+    if (realMoved === 0) {
+      return fail;
+    }
+    const mm: string = (mo + 1) < 10 ? '0' + (mo + 1).toString() : (mo + 1).toString();
+    const tail: string = y.toString() + '-' + mm;
+    const baseName: string = Store.currentBookName() + ' · ' + tail + '前归档';
+    let name: string = baseName;
+    let n: number = 2;
+    while (Store.bookNameTaken(name, '')) {
+      name = baseName + '(' + n.toString() + ')';
+      n++;
+    }
+
+    // 归档账目：只放流水，不带账号
+    const arch: LedgerData = Store.fresh();
+    arch.categories = src.categories.slice();
+    arch.members = src.members.slice();
+    arch.accounts = [];
+    arch.entries = move;
+    arch.nextId = maxMovedId + 1;
+    Store.sortNewestFirst(arch.entries);
+    Store.books.push({ id: Store.newBookId(), name: name, data: arch });
+
+    // 当前账目：清掉搬走的流水，补上结转，保证余额链不断
+    let total: number = poolBalance(move);
+    let allocated: number = 0;
+    for (let i = 0; i < src.members.length; i++) {
+      const bal: number = memberBalance(move, src.members[i].id);
+      allocated += bal;
+      if (bal !== 0) {
+        keep.push(Store.openingEntry(src, bal, src.members[i].id, cut));
+      }
+    }
+    const diff: number = total - allocated;
+    if (diff !== 0) {
+      keep.push(Store.openingEntry(src, diff, '', cut));
+    }
+    src.entries = keep;
+    Store.sortNewestFirst(src.entries);
+    Store.save();
+    return { ok: true, moved: realMoved, bookName: name };
+  }
+
+  private static openingEntry(src: LedgerData, cents: number, member: string, cut: number): Entry {
+    const e: Entry = {
+      id: src.nextId,
+      cents: cents,
+      cat: '',
+      note: '归档前结转',
+      ts: cut - 1,
+      member: member,
+      kind: 'opening',
+      toMember: ''
+    };
+    src.nextId++;
+    return e;
   }
 
   private static bookNameTaken(name: string, exceptId: string): boolean {

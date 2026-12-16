@@ -2,7 +2,7 @@
 export type Member = string;
 
 /** 流水类型：普通支出、普通收入、出资投入、内部转账 */
-export type EntryKind = 'expense' | 'income' | 'capital' | 'transfer';
+export type EntryKind = 'expense' | 'income' | 'capital' | 'transfer' | 'opening';
 
 /** 首页视角：'ALL' 或某个成员 id */
 export type ViewScope = string;

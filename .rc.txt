@@ -1,0 +1,148 @@
+﻿֤��[1]:
+������: CN=Huawei CBG Root CA G2, OU=Huawei CBG, O=Huawei, C=CN
+������: CN=Huawei CBG Root CA G2, OU=Huawei CBG, O=Huawei, C=CN
+���к�: 4a18699f9d7d8cd0
+��Чʱ��: Mon Mar 16 11:04:39 CST 2020, ʧЧʱ��: Tue Mar 16 11:04:39 CST 2049
+֤��ָ��:
+	 SHA1: 94:A6:07:CB:BE:0C:4E:22:03:AD:F0:94:C8:D4:3B:83:34:FB:6A:10
+	 SHA256: DF:21:A3:C0:9F:79:54:57:93:05:F8:5C:64:F8:0C:AD:86:F7:98:53:EE:3A:88:7C:1D:EC:95:D2:18:DF:3A:37
+ǩ���㷨����: SHA384withECDSA
+���幫����Կ�㷨: 384 λ EC (secp384r1) ��Կ
+�汾: 3
+
+��չ�� 
+
+#1: ObjectId: 2.5.29.19 Criticality=true
+BasicConstraints:[
+  CA:true
+  PathLen: no limit
+]
+
+#2: ObjectId: 2.5.29.15 Criticality=true
+KeyUsage [
+  Key_CertSign
+  Crl_Sign
+]
+
+#3: ObjectId: 2.5.29.14 Criticality=false
+SubjectKeyIdentifier [
+KeyIdentifier [
+0000: A3 8E 5A F5 5A BC 71 8C   2A 6A 25 72 7E 48 92 E2  ..Z.Z.q.*j%r.H..
+0010: 92 DC 20 00                                        .. .
+]
+]
+
+
+֤��[2]:
+������: CN=Huawei CBG Developer Relations CA G2, OU=Huawei CBG, O=Huawei, C=CN
+������: CN=Huawei CBG Root CA G2, OU=Huawei CBG, O=Huawei, C=CN
+���к�: 5e6b835db5a9381f
+��Чʱ��: Thu Jul 09 10:04:24 CST 2020, ʧЧʱ��: Sun Jul 07 10:04:24 CST 2030
+֤��ָ��:
+	 SHA1: E5:CF:7B:1C:A0:DC:F8:4C:28:EC:B1:74:EA:6E:6B:15:42:B7:69:91
+	 SHA256: 0D:AA:8A:96:5B:51:53:12:4F:79:D4:B4:23:78:D0:AC:2F:55:36:AC:B5:FC:E1:92:4F:43:72:3E:97:58:71:80
+ǩ���㷨����: SHA384withECDSA
+���幫����Կ�㷨: 384 λ EC (secp384r1) ��Կ
+�汾: 3
+
+��չ�� 
+
+#1: ObjectId: 2.5.29.35 Criticality=false
+AuthorityKeyIdentifier [
+KeyIdentifier [
+0000: A3 8E 5A F5 5A BC 71 8C   2A 6A 25 72 7E 48 92 E2  ..Z.Z.q.*j%r.H..
+0010: 92 DC 20 00                                        .. .
+]
+]
+
+#2: ObjectId: 2.5.29.19 Criticality=true
+BasicConstraints:[
+  CA:true
+  PathLen:0
+]
+
+#3: ObjectId: 2.5.29.31 Criticality=false
+CRLDistributionPoints [
+  [DistributionPoint:
+     [URIName: http://cpki-caweb.huawei.com/cpki/servlet/crlFileDown.crl?certype=10&/root_g2_crl.crl]
+]]
+
+#4: ObjectId: 2.5.29.32 Criticality=false
+CertificatePolicies [
+  [CertificatePolicyId: [2.5.29.32.0]
+[PolicyQualifierInfo: [
+  qualifierID: 1.3.6.1.5.5.7.2.1
+  qualifier: 0000: 16 25 68 74 74 70 3A 2F   2F 63 70 6B 69 2D 63 61  .%http://cpki-ca
+0010: 77 65 62 2E 68 75 61 77   65 69 2E 63 6F 6D 2F 63  web.huawei.com/c
+0020: 70 6B 69 2F 63 70 73                               pki/cps
+
+]]  ]
+]
+
+#5: ObjectId: 2.5.29.15 Criticality=true
+KeyUsage [
+  Key_CertSign
+  Crl_Sign
+]
+
+#6: ObjectId: 2.5.29.14 Criticality=false
+SubjectKeyIdentifier [
+KeyIdentifier [
+0000: DB 5E 93 B2 23 E8 D0 E4   FE 71 7A 66 E9 A4 73 47  .^..#....qzf..sG
+0010: 5B 7F F3 5E                                        [..^
+]
+]
+
+
+֤��[3]:
+������: CN="������(2101024367939985665)\\,Release", OU=2101024367939985665, O=������, C=CN
+������: CN=Huawei CBG Developer Relations CA G2, OU=Huawei CBG, O=Huawei, C=CN
+���к�: 9fd52f93750fd3c374f4f9e34b7
+��Чʱ��: Wed Dec 09 14:03:53 CST 2026, ʧЧʱ��: Sun Dec 09 14:03:53 CST 2029
+֤��ָ��:
+	 SHA1: EF:9C:7D:68:92:12:24:18:4B:9D:4F:A6:11:17:3A:03:5B:DC:97:E5
+	 SHA256: 78:D5:7C:93:4E:76:B8:A1:EF:E3:F7:6B:19:89:2E:A2:83:B4:83:0E:F4:59:0B:A9:D4:62:44:10:B5:98:2D:66
+ǩ���㷨����: SHA384withECDSA
+���幫����Կ�㷨: 256 λ EC (secp256r1) ��Կ
+�汾: 3
+
+��չ�� 
+
+#1: ObjectId: 2.5.29.35 Criticality=false
+AuthorityKeyIdentifier [
+KeyIdentifier [
+0000: DB 5E 93 B2 23 E8 D0 E4   FE 71 7A 66 E9 A4 73 47  .^..#....qzf..sG
+0010: 5B 7F F3 5E                                        [..^
+]
+]
+
+#2: ObjectId: 2.5.29.19 Criticality=true
+BasicConstraints:[
+  CA:false
+  PathLen: undefined
+]
+
+#3: ObjectId: 2.5.29.31 Criticality=false
+CRLDistributionPoints [
+  [DistributionPoint:
+     [URIName: http://h5hosting-drcn.dbankcdn.cn/cch5/crl/hdrcag2/HuaweiCBGHDRG2crl.crl]
+]]
+
+#4: ObjectId: 2.5.29.37 Criticality=false
+ExtendedKeyUsages [
+  codeSigning
+]
+
+#5: ObjectId: 2.5.29.15 Criticality=true
+KeyUsage [
+  DigitalSignature
+]
+
+#6: ObjectId: 2.5.29.14 Criticality=false
+SubjectKeyIdentifier [
+KeyIdentifier [
+0000: 04 43 CD 27 40 16 0E E3   4C 1B C6 7E 68 B2 65 46  .C.'@...L...h.eF
+0010: 32 F9 D0 85                                        2...
+]
+]
+
