@@ -590,8 +590,8 @@ export class Store {
     return false;
   }
 
-  /** 新增账号，自动写一条「新建」历史；空账号或重复返回 null */
-  static addAccount(account: string, password: string, note: string): Account | null {
+  /** 新增账号，自动写一条「新建」历史；备注与历史记录内容分开传 */
+  static addAccount(account: string, password: string, note: string, logNote: string = ''): Account | null {
     const acc: string = account.trim();
     if (acc.length === 0 || Store.accountTaken(acc, -1)) {
       return null;
@@ -604,7 +604,7 @@ export class Store {
       note: note,
       sold: false,
       createdAt: now,
-      logs: [ { ts: now, action: '新建', note: '', sold: false } ]
+      logs: [ { ts: now, action: '新建', note: logNote, sold: false } ]
     };
     Store.data.accounts.push(a);
     Store.save();

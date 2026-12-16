@@ -23,6 +23,7 @@ export struct AccountView {
   @State fAccount: string = '';
   @State fPassword: string = '';
   @State fNote: string = '';
+  @State fLogNote: string = '';
   @State fErr: string = '';
   @State openId: number = -1;
   @State showAdd: boolean = false;
@@ -54,6 +55,7 @@ export struct AccountView {
     this.fAccount = '';
     this.fPassword = '';
     this.fNote = '';
+    this.fLogNote = '';
     this.fErr = '';
     this.showAdd = true;
   }
@@ -67,7 +69,8 @@ export struct AccountView {
       this.fErr = '该账号已存在';
       return;
     }
-    const created: Account | null = Store.addAccount(this.fAccount.trim(), this.fPassword, this.fNote.trim());
+    const created: Account | null = Store.addAccount(this.fAccount.trim(), this.fPassword,
+      this.fNote.trim(), this.fLogNote.trim());
     if (created === null) {
       this.fErr = '该账号已存在';
       return;
@@ -75,19 +78,26 @@ export struct AccountView {
     this.fAccount = '';
     this.fPassword = '';
     this.fNote = '';
+    this.fLogNote = '';
     this.fErr = '';
     this.showAdd = false;
     this.refresh();
   }
 
-  /** 单击复制账号 + 密码到剪贴板 */
+  /** 长按复制账号、密码、备注到剪贴板 */
   private copyRow(a: Account): void {
-    const text: string = '账号：' + a.account + '\n密码：' + a.password;
+    let text: string = '账号：' + a.account + '\n密码：' + a.password;
+    if (a.note.length > 0) {
+      text = text + '\n备注：' + a.note;
+    }
     try {
       const pb = pasteboard.getSystemPasteboard();
       const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
       pb.setData(data);
-      promptAction.showToast({ message: '已复制账号密码', duration: 1500 });
+      promptAction.showToast({
+        message: a.note.length > 0 ? '已复制账号、密码、备注' : '已复制账号密码',
+        duration: 1500
+      });
     } catch (e) {
       promptAction.showToast({ message: '复制失败', duration: 1500 });
     }
@@ -399,7 +409,7 @@ export struct AccountView {
 
             // ---- 列表 ----
             if (this.accounts.length > 0) {
-              Text(this.selecting ? '勾选要导出的账号' : '短按查看详情，长按复制账号密码')
+              Text(this.selecting ? '勾选要导出的账号' : '短按查看详情，长按复制账号密码和备注')
                 .fontSize(FONT_SUB)
                 .fontColor(COL_SUB)
                 .width('100%')
@@ -583,6 +593,29 @@ export struct AccountView {
             }
             .width('100%')
             .margin({ bottom: 10 })
+
+            Row() {
+              Text('记录')
+                .fontSize(FONT_SUB)
+                .fontColor(COL_SUB)
+                .width(56)
+              TextInput({ text: this.fLogNote, placeholder: '首条历史记录，如：10 月买入，成本 300' })
+                .fontSize(FONT_BODY)
+                .backgroundColor(COL_BG)
+                .borderRadius(10)
+                .layoutWeight(1)
+                .onChange((v: string) => {
+                  this.fLogNote = v;
+                })
+            }
+            .width('100%')
+            .margin({ bottom: 10 })
+
+            Text('备注是账号的说明，记录会存进历史，可留空')
+              .fontSize(FONT_SUB)
+              .fontColor(COL_SUB)
+              .width('100%')
+              .margin({ bottom: 10 })
 
             if (this.fErr.length > 0) {
               Text(this.fErr)
