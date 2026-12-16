@@ -55,7 +55,8 @@ struct Index {
 
   private submitEdit(e: Entry): void {
     if (this.isNew) {
-      Store.add(e.cents, e.cat, e.note, e.ts, e.member, e.kind);
+      const to: string = (typeof e.toMember === 'string') ? e.toMember : '';
+      Store.add(e.cents, e.cat, e.note, e.ts, e.member, e.kind, e.kind === 'transfer' ? to : '');
     } else {
       Store.update(e);
     }

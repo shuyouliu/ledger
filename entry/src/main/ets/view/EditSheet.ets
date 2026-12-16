@@ -65,6 +65,17 @@ export struct EditSheet {
     return Store.members();
   }
 
+  /** 归属行标题 */
+  private payerLabel(): string {
+    if (this.entryKind === 'capital') {
+      return '出资人';
+    }
+    if (this.entryKind === 'transfer') {
+      return '从';
+    }
+    return '记在';
+  }
+
   /** 输入框只留数字和一个小数点，符号由分段按钮控制 */
   private cleanAmount(v: string): string {
     let clean: string = v.replace(/[^0-9.]/g, '');
@@ -119,7 +130,7 @@ export struct EditSheet {
     Text(text)
       .fontSize(FONT_SUB)
       .fontColor(COL_SUB)
-      .width(44)
+      .width(52)
   }
 
   @Builder
@@ -186,6 +197,22 @@ export struct EditSheet {
       })
   }
 
+  /** 归属选择：支出/收入=记在谁名下，出资=出资人，转账=转出方 */
+  @Builder
+  PayerChip(mi: MemberInfo) {
+    Text(mi.name)
+      .fontSize(FONT_SUB)
+      .fontColor(this.member === mi.id ? Color.White : COL_SUB)
+      .backgroundColor(this.member === mi.id ? COL_ACCENT : COL_BG)
+      .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+      .borderRadius(12)
+      .margin({ right: 8 })
+      .onClick(() => {
+        this.member = mi.id;
+        this.err = '';
+      })
+  }
+
   build() {
     Column() {
       Text(this.isNew ? '记一笔' : '改一笔')
@@ -206,6 +233,22 @@ export struct EditSheet {
       .scrollable(ScrollDirection.Horizontal)
       .width('100%')
       .margin({ bottom: 12 })
+
+      // 归属：记账人 / 出资人 / 转出方
+      Row() {
+        this.FieldLabel(this.payerLabel())
+        Scroll() {
+          Flex({ wrap: FlexWrap.Wrap }) {
+            ForEach(this.memberList(), (mi: MemberInfo) => {
+              this.PayerChip(mi);
+            }, (mi: MemberInfo) => 'p' + mi.id + '-' + mi.name)
+          }
+        }
+        .scrollable(ScrollDirection.Horizontal)
+        .layoutWeight(1)
+      }
+      .width('100%')
+      .margin({ bottom: 8 })
 
       if (this.entryKind === 'transfer') {
         Row() {

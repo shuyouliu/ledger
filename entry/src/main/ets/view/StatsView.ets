@@ -258,17 +258,24 @@ export struct StatsView {
           SumCell({ label: '收入', value: fmtPlain(this.sum().income), color: COL_INCOME })
           SumCell({ label: '支出', value: fmtPlain(this.sum().expense), color: COL_EXPENSE })
           SumCell({
-            label: '结余',
+            label: '收支结余',
             value: fmtPlain(this.sum().income - this.sum().expense),
             color: this.sum().income - this.sum().expense >= 0 ? COL_INCOME : COL_EXPENSE
           })
         }
         .width('100%')
 
-        Text(this.sum().count.toString() + ' 笔')
-          .fontSize(FONT_SUB)
-          .fontColor(COL_SUB)
-          .margin({ top: 8 })
+        Row() {
+          Text(this.sum().count.toString() + ' 笔')
+            .fontSize(FONT_SUB)
+            .fontColor(COL_SUB)
+            .layoutWeight(1)
+          Text('资金池余额见记账页顶部')
+            .fontSize(FONT_SUB)
+            .fontColor(COL_SUB)
+        }
+        .width('100%')
+        .margin({ top: 8 })
       }
       .width('100%')
       .padding(14)
@@ -367,5 +374,7 @@ export struct StatsView {
     .width('100%')
     .height('100%')
     .backgroundColor('#F2F3F5')
+    // 数据一变就整页重建，避免 ForEach 复用旧节点导致金额停在旧值
+    .id('stats-' + this.dataTick.toString() + '-' + this.entries.length.toString())
   }
 }

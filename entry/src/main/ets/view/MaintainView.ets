@@ -1,7 +1,7 @@
 import { Store } from '../model/Store';
 import { BookInfo, Entry, MemberInfo, ViewScope } from '../model/Types';
-import { filterScope, netBalance } from '../model/Stats';
-import { fmtSigned } from '../model/Fmt';
+import { capitalOf, takenOf } from '../model/Stats';
+import { fmtPlain } from '../model/Fmt';
 import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { common } from '@kit.AbilityKit';
@@ -62,9 +62,14 @@ export struct MaintainView {
     this.onDataChanged();
   }
 
-  /** 某成员名下备用金净额 */
-  private memberNet(id: string): number {
-    return netBalance(filterScope(this.entries, id));
+  /** 某成员累计出资 */
+  private memberCapital(id: string): number {
+    return capitalOf(this.entries, id);
+  }
+
+  /** 某成员累计从资金池转走 */
+  private memberTaken(id: string): number {
+    return takenOf(this.entries, id);
   }
 
   private stamp(): string {
@@ -418,9 +423,9 @@ export struct MaintainView {
             Text(mi.name)
               .fontSize(FONT_BODY)
               .fontColor(COL_TEXT)
-            Text(fmtSigned(this.memberNet(mi.id)))
+            Text('出资 ' + fmtPlain(this.memberCapital(mi.id)) + ' · 转出 ' + fmtPlain(this.memberTaken(mi.id)))
               .fontSize(FONT_SUB)
-              .fontColor(this.memberNet(mi.id) >= 0 ? COL_INCOME : COL_EXPENSE)
+              .fontColor(COL_SUB)
               .margin({ top: 3 })
           }
           .alignItems(HorizontalAlign.Start)
@@ -511,7 +516,7 @@ export struct MaintainView {
               }, (mi: MemberInfo) => mi.id + '-' + mi.name)
             }
             .width('100%')
-            Text('选哪位合伙人，记账和统计就只看哪位的账目。')
+            Text('切换视角只影响流水和统计看谁的账，资金池余额始终是全部合伙人的合计。')
               .fontSize(FONT_SUB)
               .fontColor(COL_SUB)
               .width('100%')

@@ -1,7 +1,9 @@
 import { Store } from '../model/Store';
 import { Entry, EntryKind, Member, MemberInfo, PeriodSum, SCOPE_ALL, ViewScope } from '../model/Types';
 import { fmtDayLabel, fmtSigned, fmtTime, parseInput, fmtPlain, monthKey } from '../model/Fmt';
-import { openingBalance, entriesOfMonth, sumPeriod, filterScope, netBalance } from '../model/Stats';
+import {
+  openingBalance, entriesOfMonth, sumPeriod, filterScopeList, netBalance, capitalTotal
+} from '../model/Stats';
 import {
   COL_ACCENT, COL_ACCENT_BG, COL_BG, COL_CARD, COL_EXPENSE, COL_INCOME,
   COL_SUB, COL_TEXT, FONT_BODY, FONT_SUB, PAD, RADIUS
@@ -23,9 +25,9 @@ interface ListRow {
 @Component
 export struct HomeView {
   @Link entries: Entry[];
-  @Link cats: string[];
+  @Link @Watch('onCatsChanged') cats: string[];
   @Link members: MemberInfo[];
-  @Prop scope: ViewScope = SCOPE_ALL;
+  @Prop @Watch('onScopeChanged') scope: ViewScope = SCOPE_ALL;
   /** 数据版本号：父级数据变化后自增，触发本页重算 */
   @Prop dataTick: number = 0;
   onScope: (v: ViewScope) => void = () => {
@@ -34,7 +36,8 @@ export struct HomeView {
   @State hint: string = '';
   @State selectedCat: string = '';
   @State range: string = 'month'; // month=当月 / all=全部明细
-  @State lastMember: Member = '';
+  /** 这条账记在谁名下：支出/收入=记账人，出资=出资人，转账=转出方 */
+  @State payer: Member = '';
   @State toMember: Member = '';
   @State entryKind: EntryKind = 'expense';
   onEdit: (e: Entry) => void = () => {
@@ -47,13 +50,27 @@ export struct HomeView {
     if (this.selectedCat.length === 0 && this.cats.length > 0) {
       this.selectedCat = this.cats[0];
     }
-    if (this.lastMember.length === 0) {
-      this.lastMember = Store.defaultMemberId();
+    if (this.payer.length === 0) {
+      this.payer = Store.defaultMemberId();
     }
     if (this.toMember.length === 0) {
       if (this.members.length > 1) {
         this.toMember = this.members[1].id;
       }
+    }
+  }
+
+  /** 分类被删掉后，选中项要跟着换，否则会继续用已删除的分类记账 */
+  onCatsChanged(): void {
+    if (this.selectedCat.length === 0 || this.cats.indexOf(this.selectedCat) < 0) {
+      this.selectedCat = this.cats.length > 0 ? this.cats[0] : '';
+    }
+  }
+
+  /** 切视角时归属跟着切过去，记谁的账就默认记在谁名下 */
+  onScopeChanged(): void {
+    if (this.scope !== SCOPE_ALL) {
+      this.payer = this.scope;
     }
   }
 
@@ -65,27 +82,28 @@ export struct HomeView {
     return monthKey(Date.now());
   }
 
-  /** 按当前视角过滤后的账目 */
+  /** 按当前视角过滤后的账目（列表用，转账收方也能看到） */
   private scoped(): Entry[] {
-    return filterScope(this.entries, this.scope);
+    return filterScopeList(this.entries, this.scope);
   }
 
+  /** 期初余额：按资金池算，与视角无关 */
   private opening(): number {
-    return openingBalance(this.scoped(), this.currentMonth());
+    return openingBalance(this.entries, this.currentMonth());
   }
 
   private monthSum(): PeriodSum {
-    return sumPeriod(this.scoped(), this.currentMonth());
+    return sumPeriod(this.entries, this.currentMonth());
   }
 
-  /** 本月期末结余 = 期初 + 本月收入 - 本月支出 */
+  /** 资金池余额：全部流水净额（出资 +、收入 +、支出 -、转账 -） */
   private endBalance(): number {
-    return this.opening() + this.monthSum().income - this.monthSum().expense;
+    return netBalance(this.entries);
   }
 
-  /** 备用金净额（含出资、转账） */
+  /** 累计出资：合伙人们一共投进来多少钱 */
   private allBalance(): number {
-    return netBalance(this.scoped());
+    return capitalTotal(this.entries);
   }
 
   /** 当前可见的明细：当月，或全部 */
@@ -98,7 +116,7 @@ export struct HomeView {
 
   private submit(): void {
     const raw: string = this.input.trim();
-    // 类型决定符号：收入/出资为正，支出/转出为负；转账按转出记负
+    // 类型决定符号：收入/出资为正，支出/转账（钱被取走）为负
     const positive: boolean = this.entryKind === 'income' || this.entryKind === 'capital';
     const signed: string = (positive ? '+' : '-') + raw;
     const r = parseInput(signed);
@@ -110,20 +128,24 @@ export struct HomeView {
       this.hint = '先在上面选个分类';
       return;
     }
-    const mOut: Member = this.scope === SCOPE_ALL ? this.lastMember : this.scope;
+    if (this.payer.length === 0) {
+      this.hint = this.entryKind === 'capital' ? '先选是谁出资' :
+        (this.entryKind === 'transfer' ? '先选从谁那里转出' : '先选这条记在谁名下');
+      return;
+    }
     if (this.entryKind === 'transfer') {
       if (this.toMember.length === 0) {
-        this.hint = '先选转给哪个合伙人';
+        this.hint = '先选转给谁';
         return;
       }
-      if (this.toMember === mOut) {
-        this.hint = '不能转给自己';
+      if (this.toMember === this.payer) {
+        this.hint = '转出和转入不能是同一个人';
         return;
       }
-      Store.add(-r.cents, this.selectedCat, r.note, Date.now(), mOut, 'transfer', this.toMember);
-      Store.add(r.cents, this.selectedCat, r.note, Date.now(), this.toMember, 'transfer', mOut);
+      // 只记一条：钱从共用资金池里被转出方取走，余额随之减少
+      Store.add(-r.cents, this.selectedCat, r.note, Date.now(), this.payer, 'transfer', this.toMember);
     } else {
-      Store.add(r.cents, this.selectedCat, r.note, Date.now(), mOut, this.entryKind, '');
+      Store.add(r.cents, this.selectedCat, r.note, Date.now(), this.payer, this.entryKind, '');
     }
     this.entries = Store.all().slice();
     this.onDataChanged();
@@ -148,6 +170,37 @@ export struct HomeView {
       return '出资';
     }
     return '转账';
+  }
+
+  /** 归属行的标题：支出/收入=记在，出资=出资人，转账=从 */
+  private payerLabel(): string {
+    if (this.entryKind === 'capital') {
+      return '出资人';
+    }
+    if (this.entryKind === 'transfer') {
+      return '从';
+    }
+    return '记在';
+  }
+
+  /** 当前视角下这条账是不是「别人转给我的」 */
+  private isIncoming(e: Entry): boolean {
+    return e.kind === 'transfer' && this.scope !== SCOPE_ALL &&
+      e.member !== this.scope && e.toMember === this.scope;
+  }
+
+  /** 列表里显示的金额：转入视角看成「收到」，其余按原符号 */
+  private rowCents(e: Entry): number {
+    return this.isIncoming(e) ? -e.cents : e.cents;
+  }
+
+  /** 转账标签：转出方看「转给 X」，收方看「来自 X」 */
+  private transferLabel(e: Entry): string {
+    if (this.isIncoming(e)) {
+      return '来自 ' + Store.memberName(e.member);
+    }
+    const to: string = (typeof e.toMember === 'string') ? e.toMember : '';
+    return '转给 ' + Store.memberName(to);
   }
 
   /** 把账目拍平成「日期头 + 记录」的连续列表 */
@@ -193,6 +246,21 @@ export struct HomeView {
       .margin({ right: 8 })
       .onClick(() => {
         this.selectedCat = name;
+      })
+  }
+
+  @Builder
+  PayerChip(mi: MemberInfo) {
+    Text(mi.name)
+      .fontSize(FONT_SUB)
+      .fontColor(this.payer === mi.id ? Color.White : COL_SUB)
+      .backgroundColor(this.payer === mi.id ? COL_ACCENT : COL_CARD)
+      .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+      .borderRadius(12)
+      .margin({ right: 8 })
+      .onClick(() => {
+        this.payer = mi.id;
+        this.hint = '';
       })
   }
 
@@ -243,7 +311,7 @@ export struct HomeView {
 
         Row() {
           Column() {
-            Text('本月期末结余')
+            Text('资金池余额')
               .fontSize(FONT_SUB)
               .fontColor(COL_SUB)
             Text(fmtPlain(this.endBalance()))
@@ -256,12 +324,12 @@ export struct HomeView {
           .layoutWeight(1)
 
           Column() {
-            Text('全部余额')
+            Text('累计出资')
               .fontSize(FONT_SUB)
               .fontColor(COL_SUB)
             Text(fmtPlain(this.allBalance()))
               .fontSize(FONT_BODY + 4)
-              .fontColor(this.allBalance() >= 0 ? COL_INCOME : COL_EXPENSE)
+              .fontColor(COL_INCOME)
               .margin({ top: 2 })
           }
           .alignItems(HorizontalAlign.End)
@@ -301,6 +369,26 @@ export struct HomeView {
         .width('100%')
         .margin({ bottom: 10 })
 
+        // 这条账记在谁名下：支出/收入=记账人，出资=出资人，转账=转出方
+        Row() {
+          Text(this.payerLabel())
+            .fontSize(FONT_SUB)
+            .fontColor(COL_SUB)
+            .margin({ right: 10 })
+          Scroll() {
+            Row() {
+              ForEach(this.memberList(), (mi: MemberInfo) => {
+                this.PayerChip(mi);
+              }, (mi: MemberInfo) => 'p' + mi.id + '-' + mi.name)
+            }
+          }
+          .scrollable(ScrollDirection.Horizontal)
+          .scrollBar(BarState.Off)
+          .layoutWeight(1)
+        }
+        .width('100%')
+        .margin({ bottom: 8 })
+
         if (this.entryKind === 'transfer') {
           Row() {
             Text('转给')
@@ -311,7 +399,7 @@ export struct HomeView {
               Row() {
                 ForEach(this.memberList(), (mi: MemberInfo) => {
                   this.ToMemberChip(mi);
-                }, (mi: MemberInfo) => mi.id + '-' + mi.name)
+                }, (mi: MemberInfo) => 't' + mi.id + '-' + mi.name)
               }
             }
             .scrollable(ScrollDirection.Horizontal)
@@ -442,8 +530,8 @@ export struct HomeView {
                       .borderRadius(6)
                       .padding({ left: 6, right: 6, top: 2, bottom: 2 })
                       .margin({ left: 6 })
-                    if (row.entry.kind === 'transfer' && row.entry.toMember && row.entry.toMember.length > 0) {
-                      Text('转 ' + Store.memberName(row.entry.toMember))
+                    if (row.entry.kind === 'transfer') {
+                      Text(this.transferLabel(row.entry))
                         .fontSize(FONT_SUB)
                         .fontColor(COL_ACCENT)
                         .backgroundColor(COL_ACCENT_BG)
@@ -469,9 +557,9 @@ export struct HomeView {
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1)
 
-                Text(fmtSigned(row.entry.cents))
+                Text(fmtSigned(this.rowCents(row.entry)))
                   .fontSize(18)
-                  .fontColor(row.entry.cents >= 0 ? COL_INCOME : COL_EXPENSE)
+                  .fontColor(this.rowCents(row.entry) >= 0 ? COL_INCOME : COL_EXPENSE)
                   .margin({ left: 8 })
               }
               .width('100%')

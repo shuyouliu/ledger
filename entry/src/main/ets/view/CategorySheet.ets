@@ -1,6 +1,6 @@
 import { Store } from '../model/Store';
 import {
-  COL_ACCENT, COL_BG, COL_CARD, COL_EXPENSE, COL_LINE,
+  COL_ACCENT, COL_BG, COL_CARD, COL_EXPENSE, COL_INCOME, COL_LINE,
   COL_SUB, COL_TEXT, FONT_BODY, FONT_SUB, FONT_TITLE, PAD
 } from './Theme';
 
@@ -19,6 +19,9 @@ export struct CategorySheet {
   @State err: string = '';
   @State renaming: string = '';
   @State renameText: string = '';
+  /** 等待二次确认删除的分类名 */
+  @State pendingDel: string = '';
+  @State toast: string = '';
 
   private add(): void {
     const n: string = this.newName.trim();
@@ -49,18 +52,38 @@ export struct CategorySheet {
   }
 
   private del(name: string): void {
-    if (Store.removeCategory(name)) {
+    this.toast = '';
+    const used: number = Store.countOfCategory(name);
+    if (used > 0) {
+      const fb: string = Store.fallbackCategory(name);
+      // 第一次点只提示，第二次才真的删并改分类，避免误删把历史账目弄乱
+      if (this.pendingDel !== name) {
+        this.pendingDel = name;
+        this.err = '「' + name + '」还有 ' + used.toString() + ' 笔在用，再点一次「删除」会把它们改到「' +
+          fb + '」，不影响金额';
+        return;
+      }
+      const moved: number = Store.removeCategoryForce(name, fb);
+      if (moved < 0) {
+        this.err = '至少要留一个分类';
+        return;
+      }
+      this.pendingDel = '';
       this.err = '';
+      this.toast = '已删除「' + name + '」，' + moved.toString() + ' 笔改到了「' + fb + '」';
       this.cats = Store.categories().slice();
       this.onChanged();
       return;
     }
-    const used: number = Store.countOfCategory(name);
-    if (used > 0) {
-      this.err = '「' + name + '」还有 ' + used.toString() + ' 笔在用，先把它们改到别的分类';
-    } else {
-      this.err = '至少要留一个分类';
+    if (Store.removeCategory(name)) {
+      this.pendingDel = '';
+      this.err = '';
+      this.toast = '已删除「' + name + '」';
+      this.cats = Store.categories().slice();
+      this.onChanged();
+      return;
     }
+    this.err = '至少要留一个分类';
   }
 
   @Builder
@@ -164,6 +187,14 @@ export struct CategorySheet {
         Text(this.err)
           .fontSize(FONT_SUB)
           .fontColor(COL_EXPENSE)
+          .width('100%')
+          .margin({ top: 4, bottom: 4 })
+      }
+
+      if (this.toast.length > 0) {
+        Text(this.toast)
+          .fontSize(FONT_SUB)
+          .fontColor(COL_INCOME)
           .width('100%')
           .margin({ top: 4, bottom: 4 })
       }

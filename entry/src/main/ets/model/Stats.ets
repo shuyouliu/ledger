@@ -15,13 +15,68 @@ export function filterScope(entries: Entry[], scope: ViewScope): Entry[] {
   return out;
 }
 
-/** 备用金净额：全部条目 cents 求和，含出资与转账（单位：分） */
+/**
+ * 资金池余额：全部条目 cents 求和（单位：分）。
+ * 口径：出资 +、收入 +、支出 -、转账按单条 -（钱被合伙人从池子取走）。
+ * 这是「共用的钱还剩多少」，与看哪一位合伙人的视角无关。
+ */
 export function netBalance(entries: Entry[]): number {
   let net: number = 0;
   for (let i = 0; i < entries.length; i++) {
     net += entries[i].cents;
   }
   return net;
+}
+
+/** 累计出资：所有「出资」金额之和（正数，单位：分） */
+export function capitalTotal(entries: Entry[]): number {
+  let sum: number = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const e: Entry = entries[i];
+    if (e.kind === 'capital' && e.cents > 0) {
+      sum += e.cents;
+    }
+  }
+  return sum;
+}
+
+/** 某成员累计出资（正数，分） */
+export function capitalOf(entries: Entry[], member: string): number {
+  let sum: number = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const e: Entry = entries[i];
+    if (e.kind === 'capital' && e.cents > 0 && e.member === member) {
+      sum += e.cents;
+    }
+  }
+  return sum;
+}
+
+/** 某成员从池子里转出的累计（正数，分） */
+export function takenOf(entries: Entry[], member: string): number {
+  let sum: number = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const e: Entry = entries[i];
+    if (e.kind === 'transfer' && e.cents < 0 && e.member === member) {
+      sum += -e.cents;
+    }
+  }
+  return sum;
+}
+
+/** 列表用：按视角过滤，转账的收方也能看到这条 */
+export function filterScopeList(entries: Entry[], scope: ViewScope): Entry[] {
+  if (scope === 'ALL') {
+    return entries;
+  }
+  const out: Entry[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    const e: Entry = entries[i];
+    if (e.member === scope || (e.kind === 'transfer' && e.toMember === scope)) {
+      out.push(e);
+    }
+  }
+  return out;
 }
 
 /** 一段账目的收入/支出/笔数。传空 month 表示不限月份。

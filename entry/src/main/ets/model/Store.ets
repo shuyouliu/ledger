@@ -325,6 +325,15 @@ export class Store {
         } else {
           kind = e.cents >= 0 ? 'income' : 'expense';
         }
+        // 旧版转账是「一负一正」两条对冲，新版只保留转出的一条：
+        // 正数的转账是冗余记录，读入时直接丢掉，避免余额被多算回来
+        if (kind === 'transfer' && e.cents > 0) {
+          // 丢掉之前先记下 id，别让 nextId 回退导致新记录撞号
+          if (id > maxId) {
+            maxId = id;
+          }
+          continue;
+        }
         const toMember: Member = (typeof e.toMember === 'string' && e.toMember.length > 0) ? e.toMember : '';
         out.entries.push({ id: id, cents: Math.round(e.cents), cat: cat, note: note, ts: e.ts, member: member, kind: kind, toMember: toMember });
         if (id > maxId) {
@@ -509,11 +518,12 @@ export class Store {
     return true;
   }
 
-  /** 某成员名下账目笔数 */
+  /** 某成员名下账目笔数（转账的收方也算用到他） */
   static memberEntryCount(id: string): number {
     let n: number = 0;
     for (let i = 0; i < Store.data.entries.length; i++) {
-      if (Store.data.entries[i].member === id) {
+      const e: Entry = Store.data.entries[i];
+      if (e.member === id || (e.kind === 'transfer' && e.toMember === id)) {
         n++;
       }
     }
@@ -760,6 +770,59 @@ export class Store {
     Store.data.categories = left;
     Store.save();
     return true;
+  }
+
+  /**
+   * 强制删除分类：还引用它的账目统一改到 fallback（为空则取剩下的第一个分类）。
+   * 返回被改写的账目条数；分类只剩一个或找不到可用的兜底分类时返回 -1。
+   */
+  static removeCategoryForce(name: string, fallback: string): number {
+    if (Store.data.categories.length <= 1) {
+      return -1;
+    }
+    let target: string = fallback.trim();
+    if (target.length === 0 || target === name || Store.data.categories.indexOf(target) < 0) {
+      target = '';
+      for (let i = 0; i < Store.data.categories.length; i++) {
+        if (Store.data.categories[i] !== name) {
+          target = Store.data.categories[i];
+          break;
+        }
+      }
+    }
+    if (target.length === 0) {
+      return -1;
+    }
+    let moved: number = 0;
+    for (let i = 0; i < Store.data.entries.length; i++) {
+      if (Store.data.entries[i].cat === name) {
+        Store.data.entries[i].cat = target;
+        moved++;
+      }
+    }
+    const left: string[] = [];
+    for (let i = 0; i < Store.data.categories.length; i++) {
+      if (Store.data.categories[i] !== name) {
+        left.push(Store.data.categories[i]);
+      }
+    }
+    Store.data.categories = left;
+    Store.save();
+    return moved;
+  }
+
+  /** 删除分类时优先挪到的分类名：「其他」优先，没有就取当前第一个不是它的 */
+  static fallbackCategory(name: string): string {
+    const cats: string[] = Store.data.categories;
+    if (cats.indexOf('其他') >= 0 && name !== '其他') {
+      return '其他';
+    }
+    for (let i = 0; i < cats.length; i++) {
+      if (cats[i] !== name) {
+        return cats[i];
+      }
+    }
+    return '';
   }
 
   // ---- 多账目 ----
