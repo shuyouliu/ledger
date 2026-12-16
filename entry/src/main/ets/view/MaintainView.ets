@@ -237,6 +237,36 @@ export struct MaintainView {
     });
   }
 
+  /**
+   * 清空全部数据：换手机、送修前把本机上的账目和账号密码删干净。
+   * 三步弹窗里直接给一个「先备份」，避免用户点完才发现备份入口在上一层。
+   */
+  private confirmClearAll(): void {
+    promptAction.showDialog({
+      title: '清空全部数据？',
+      message: '会删掉本机所有账目、合伙人、分类、账号密码，以及旧的历史导出文件，只保留一本空账目，清空后无法恢复。\n换手机的话，建议先点「先备份」把数据存到下载目录，换好后在新手机上导入。',
+      buttons: [
+        { text: '取消', color: COL_SUB },
+        { text: '先备份', color: COL_ACCENT },
+        { text: '确认清空', color: COL_EXPENSE }
+      ]
+    }).then((res: promptAction.ShowDialogSuccessResponse) => {
+      if (res.index === 1) {
+        this.backupToDownload();
+        return;
+      }
+      if (res.index !== 2) {
+        return;
+      }
+      Store.clearAll();
+      this.refreshBooks();
+      this.refresh();
+      this.toast = '已清空全部数据，本机现在是一本空账目';
+    }).catch((err: BusinessError) => {
+      // 弹窗被系统拦截时不做任何操作
+    });
+  }
+
   private pickImportFromPhone(): void {
     const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
     const documentPicker = new picker.DocumentViewPicker(ctx);
@@ -586,6 +616,9 @@ export struct MaintainView {
           this.ActionRow('从手机导入', '选备份 JSON 导入全部账目，会覆盖本机现有数据', () => {
             this.confirmImport();
           }, false)
+          this.ActionRow('清空全部数据', '删除全部账目、合伙人和账号密码，换手机前用', () => {
+            this.confirmClearAll();
+          }, true)
 
           if (this.toast.length > 0) {
             Text(this.toast)

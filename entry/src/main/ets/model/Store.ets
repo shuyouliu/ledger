@@ -986,6 +986,53 @@ export class Store {
     Store.save();
   }
 
+  /**
+   * 清空全部内容：所有账目、合伙人、分类、流水和账号文件夹一并抹掉，
+   * 只保留一本空账目。用于换机、送修前把本机上的敏感数据删干净。
+   * 注意：save() 会先把旧主文件轮转成 .bak，所以写完必须再删掉备份，
+   * 否则被删的数据还留在 books.bak.json 里。
+   */
+  static clearAll(): void {
+    const blank: Book = {
+      id: Store.newBookId(),
+      name: DEFAULT_BOOK_NAME,
+      data: Store.fresh()
+    };
+    blank.data.privacyAgreed = true;
+    Store.books = [blank];
+    Store.curId = blank.id;
+    Store.syncCurrent();
+    Store.save();
+    Store.wipeResidue();
+  }
+
+  /**
+   * 删掉沙箱里其它还带旧数据的文件：轮转备份、旧版迁移文件、历史导出。
+   * 只保留刚写好的空账目主文件。
+   */
+  private static wipeResidue(): void {
+    try {
+      const names: string[] = fileIo.listFileSync(Store.dir);
+      for (let i = 0; i < names.length; i++) {
+        const n: string = names[i];
+        if (n === BOOKS_FILE) {
+          continue;
+        }
+        const isOld: boolean = n === BOOKS_BAK || n.indexOf('ledger') === 0 || n.indexOf('阿三记账本') === 0;
+        if (!isOld) {
+          continue;
+        }
+        try {
+          fileIo.unlinkSync(Store.dir + '/' + n);
+        } catch (e) {
+          // 单个文件删不掉不影响其余
+        }
+      }
+    } catch (e) {
+      // 枚举失败时至少主文件已经是空账目
+    }
+  }
+
   /** 全部账目（含账号、成员、分类）的 JSON 文本，用于备份到手机 */
   static backupJsonText(): string {
     const payload: BooksFile = {
