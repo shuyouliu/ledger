@@ -42,3 +42,11 @@ privacy_paste.txt
 /.inst.txt
 /.rev.txt
 /.df*.txt
+
+# 排查签名时的中间产物
+.probe.py
+.rc.txt
+.n.txt
+release.rar
+sign-config*.keep
+sign-config*.json5*
