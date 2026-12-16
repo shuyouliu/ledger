@@ -10,6 +10,8 @@ export const COL_INCOME: string = '#12A05C';
 export const COL_EXPENSE: string = '#E0453F';
 export const COL_ACCENT: string = '#2F6BFF';
 export const COL_ACCENT_BG: string = '#EAF0FF';
+/** 待二次确认的提示色，区别于报错红 */
+export const COL_WARN: string = '#C97A0B';
 
 export const FONT_TITLE: number = 30;
 export const FONT_BIG: number = 26;

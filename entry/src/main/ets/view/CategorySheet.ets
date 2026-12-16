@@ -1,7 +1,7 @@
 import { Store } from '../model/Store';
 import {
   COL_ACCENT, COL_BG, COL_CARD, COL_EXPENSE, COL_INCOME, COL_LINE,
-  COL_SUB, COL_TEXT, FONT_BODY, FONT_SUB, FONT_TITLE, PAD
+  COL_SUB, COL_TEXT, COL_WARN, FONT_BODY, FONT_SUB, FONT_TITLE, PAD
 } from './Theme';
 
 /**
@@ -59,8 +59,8 @@ export struct CategorySheet {
       // 第一次点只提示，第二次才真的删并改分类，避免误删把历史账目弄乱
       if (this.pendingDel !== name) {
         this.pendingDel = name;
-        this.err = '「' + name + '」全账目（含往月）还有 ' + used.toString() + ' 笔在用，再点一次「删除」会把它们改到「' +
-          fb + '」，不影响金额';
+        this.err = '「' + name + '」还有 ' + used.toString() + ' 笔在用。再点这个分类的「确认删」，' +
+          used.toString() + ' 笔会改到「' + fb + '」，金额不变';
         return;
       }
       const moved: number = Store.removeCategoryForce(name, fb);
@@ -141,13 +141,22 @@ export struct CategorySheet {
             .margin({ right: 6 })
             .responseRegion({ x: '-30%', y: '-60%', width: '160%', height: '220%' })
             .onClick(() => {
+              this.pendingDel = '';
               this.renaming = name;
               this.renameText = name;
               this.err = '';
             })
-          Text('删除')
+          Text(this.pendingDel === name ? '确认删' : '删除')
             .fontSize(FONT_SUB)
-            .fontColor(COL_EXPENSE)
+            .fontColor(this.pendingDel === name ? COL_CARD : COL_EXPENSE)
+            .backgroundColor(this.pendingDel === name ? COL_EXPENSE : '#00000000')
+            .borderRadius(6)
+            .padding({
+              left: this.pendingDel === name ? 10 : 0,
+              right: this.pendingDel === name ? 10 : 0,
+              top: this.pendingDel === name ? 3 : 0,
+              bottom: this.pendingDel === name ? 3 : 0
+            })
             .responseRegion({ x: '-20%', y: '-60%', width: '150%', height: '220%' })
             .onClick(() => {
               this.del(name);
@@ -196,7 +205,7 @@ export struct CategorySheet {
       if (this.err.length > 0) {
         Text(this.err)
           .fontSize(FONT_SUB)
-          .fontColor(COL_EXPENSE)
+          .fontColor(this.pendingDel.length > 0 ? COL_WARN : COL_EXPENSE)
           .width('100%')
           .margin({ top: 4, bottom: 4 })
       }
