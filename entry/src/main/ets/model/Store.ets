@@ -335,13 +335,16 @@ export class Store {
           continue;
         }
         const toMember: Member = (typeof e.toMember === 'string' && e.toMember.length > 0) ? e.toMember : '';
-        out.entries.push({ id: id, cents: Math.round(e.cents), cat: cat, note: note, ts: e.ts, member: member, kind: kind, toMember: toMember });
+        // 出资/转账不属于任何分类：旧数据里被顺手写进去的分类名一律清掉，
+        // 否则这些笔会占住分类，删分类时提示「还有 N 笔在用」但收支列表里根本看不到
+        const catFixed: string = (kind === 'capital' || kind === 'transfer') ? '' : cat;
+        out.entries.push({ id: id, cents: Math.round(e.cents), cat: catFixed, note: note, ts: e.ts, member: member, kind: kind, toMember: toMember });
         if (id > maxId) {
           maxId = id;
         }
         // 账目里出现过、但分类列表里没有的，补进去，别让它变成孤儿
-        if (cat.length > 0 && out.categories.indexOf(cat) < 0) {
-          out.categories.push(cat);
+        if (catFixed.length > 0 && out.categories.indexOf(catFixed) < 0) {
+          out.categories.push(catFixed);
         }
       }
     }
@@ -672,10 +675,12 @@ export class Store {
 
   static add(cents: number, cat: string, note: string, ts: number,
     member: Member, kind: EntryKind, toMember: Member = ''): Entry {
+    // 出资/转账不挂分类，避免占住分类导致「还有 N 笔在用」却看不到记录
+    const useCat: string = (kind === 'capital' || kind === 'transfer') ? '' : cat;
     const e: Entry = {
       id: Store.data.nextId,
       cents: cents,
-      cat: cat,
+      cat: useCat,
       note: note,
       ts: ts,
       member: member,
@@ -690,6 +695,10 @@ export class Store {
   }
 
   static update(e: Entry): void {
+    // 编辑回写时同样清掉出资/转账的分类，防止旧浮层把分类又挂回来
+    if (e.kind === 'capital' || e.kind === 'transfer') {
+      e.cat = '';
+    }
     for (let i = 0; i < Store.data.entries.length; i++) {
       if (Store.data.entries[i].id === e.id) {
         Store.data.entries[i] = e;
@@ -735,19 +744,27 @@ export class Store {
       }
     }
     for (let i = 0; i < Store.data.entries.length; i++) {
-      if (Store.data.entries[i].cat === from) {
-        Store.data.entries[i].cat = n;
+      const e: Entry = Store.data.entries[i];
+      if (e.kind !== 'expense' && e.kind !== 'income') {
+        continue;
+      }
+      if (e.cat === from) {
+        e.cat = n;
       }
     }
     Store.save();
     return true;
   }
 
-  /** 还有账目在用的分类不能删 */
+  /** 还有账目在用的分类不能删（出资/转账不挂分类，不参与计数） */
   static countOfCategory(name: string): number {
     let n: number = 0;
     for (let i = 0; i < Store.data.entries.length; i++) {
-      if (Store.data.entries[i].cat === name) {
+      const e: Entry = Store.data.entries[i];
+      if (e.kind !== 'expense' && e.kind !== 'income') {
+        continue;
+      }
+      if (e.cat === name) {
         n++;
       }
     }
@@ -795,8 +812,12 @@ export class Store {
     }
     let moved: number = 0;
     for (let i = 0; i < Store.data.entries.length; i++) {
-      if (Store.data.entries[i].cat === name) {
-        Store.data.entries[i].cat = target;
+      const e: Entry = Store.data.entries[i];
+      if (e.kind !== 'expense' && e.kind !== 'income') {
+        continue;
+      }
+      if (e.cat === name) {
+        e.cat = target;
         moved++;
       }
     }

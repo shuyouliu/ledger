@@ -59,7 +59,7 @@ export struct CategorySheet {
       // 第一次点只提示，第二次才真的删并改分类，避免误删把历史账目弄乱
       if (this.pendingDel !== name) {
         this.pendingDel = name;
-        this.err = '「' + name + '」还有 ' + used.toString() + ' 笔在用，再点一次「删除」会把它们改到「' +
+        this.err = '「' + name + '」全账目（含往月）还有 ' + used.toString() + ' 笔在用，再点一次「删除」会把它们改到「' +
           fb + '」，不影响金额';
         return;
       }

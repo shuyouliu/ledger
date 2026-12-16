@@ -183,7 +183,8 @@ export struct HomeView {
       this.hint = r.err;
       return;
     }
-    if (this.selectedCat.length === 0) {
+    // 出资和转账不挂分类，只有支出/收入才需要选
+    if ((this.entryKind === 'expense' || this.entryKind === 'income') && this.selectedCat.length === 0) {
       this.hint = '先在上面选个分类';
       return;
     }
@@ -508,21 +509,23 @@ export struct HomeView {
             .margin({ top: 6, left: 4 })
         }
 
-        // ---- 分类选择 ----
-        Row() {
-          Scroll() {
-            Row() {
-              ForEach(this.cats, (c: string) => {
-                this.CatChip(c);
-              }, (c: string) => c)
+        // ---- 分类选择：只有支出/收入需要分类，出资/转账不挂分类 ----
+        if (this.entryKind === 'expense' || this.entryKind === 'income') {
+          Row() {
+            Scroll() {
+              Row() {
+                ForEach(this.cats, (c: string) => {
+                  this.CatChip(c);
+                }, (c: string) => c)
+              }
             }
+            .scrollable(ScrollDirection.Horizontal)
+            .scrollBar(BarState.Off)
+            .layoutWeight(1)
           }
-          .scrollable(ScrollDirection.Horizontal)
-          .scrollBar(BarState.Off)
-          .layoutWeight(1)
+          .width('100%')
+          .margin({ top: 10 })
         }
-        .width('100%')
-        .margin({ top: 10 })
       }
       .padding({ left: PAD, right: PAD, top: 12, bottom: 14 })
       .backgroundColor(COL_CARD)
