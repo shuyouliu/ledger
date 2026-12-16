@@ -29,3 +29,12 @@ privacy_paste.txt
 # 本地账目导出与开发备忘
 *备份-*.json
 发布准备备忘.md
+
+# 真机调试用的临时账本、日志与中间产物（含真实账号密码，禁止入库）
+/.live.*
+/.bk*.json
+/.chk*
+/.dev.txt
+/.inst.txt
+/.rev.txt
+/.df*.txt
