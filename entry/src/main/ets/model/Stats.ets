@@ -64,7 +64,9 @@ export function takenOf(entries: Entry[], member: string): number {
   return sum;
 }
 
-/** 列表用：按视角过滤，转账的收方也能看到这条 */
+/** 列表用：按视角过滤。
+ *  出资、转账是合伙人的公共动作，任何视角都要看到；
+ *  收入、支出才按「记在谁名下」筛。 */
 export function filterScopeList(entries: Entry[], scope: ViewScope): Entry[] {
   if (scope === 'ALL') {
     return entries;
@@ -72,7 +74,7 @@ export function filterScopeList(entries: Entry[], scope: ViewScope): Entry[] {
   const out: Entry[] = [];
   for (let i = 0; i < entries.length; i++) {
     const e: Entry = entries[i];
-    if (e.member === scope || (e.kind === 'transfer' && e.toMember === scope)) {
+    if (e.kind === 'capital' || e.kind === 'transfer' || e.member === scope) {
       out.push(e);
     }
   }

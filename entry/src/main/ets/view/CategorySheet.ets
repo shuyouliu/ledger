@@ -204,7 +204,7 @@ export struct CategorySheet {
           ListItem() {
             this.CatLine(c);
           }
-        }, (c: string) => 'cat-' + c)
+        }, (c: string) => 'cat-' + c + '-' + Store.countOfCategory(c).toString())
       }
       .width('100%')
       .layoutWeight(1)
