@@ -445,7 +445,7 @@ export struct StatsView {
           .width('100%')
 
           Row() {
-            Text(this.sum().count.toString() + ' 笔')
+            Text('收支 ' + this.sum().count.toString() + ' 笔')
               .fontSize(FONT_SUB)
               .fontColor(COL_SUB)
               .layoutWeight(1)

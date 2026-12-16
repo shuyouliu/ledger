@@ -384,6 +384,9 @@ export function sumByYear(entries: Entry[]): YearSum[] {
       s.income += e.cents;
     } else if (e.kind === 'expense' && e.cents < 0) {
       s.expense += -e.cents;
+    } else {
+      // 出资、转账不计入收支，也不算收支笔数，和上面的收入/支出口径一致
+      s.count--;
     }
   }
   const out: YearSum[] = [];
