@@ -439,7 +439,7 @@ export struct HomeView {
         }
 
         Row() {
-          TextInput({ text: this.input, placeholder: '输入金额，如 100.50，可带备注' })
+          TextInput({ text: this.input, placeholder: '如 100 买菜' })
             .fontSize(FONT_BODY)
             .backgroundColor(COL_BG)
             .borderRadius(12)
@@ -455,10 +455,12 @@ export struct HomeView {
             .onSubmit(() => {
               this.submit();
             })
-          Button('记一笔')
+          Button('记')
             .fontSize(FONT_BODY)
             .height(46)
+            .width(72)
             .margin({ left: 8 })
+            .padding({ left: 0, right: 0 })
             .backgroundColor(COL_ACCENT)
             .onClick(() => {
               this.submit();
@@ -694,7 +696,7 @@ export struct HomeView {
             this.hint = '';
           })
 
-          Text('选好后回到上面填金额、选分类，点「记一笔」入账')
+          Text('选好后回到上面填金额、选分类，点「记」入账')
             .fontSize(FONT_SUB)
             .fontColor(COL_SUB)
             .width('100%')

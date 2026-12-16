@@ -34,7 +34,8 @@ export function parseInput(text: string): ParseResult {
   }
   // 没写符号按支出算，符合记账习惯
   const sign: number = (m[1] === '+') ? 1 : -1;
-  const note: string = t.substring(m[0].length).trim();
+  // 金额与备注之间用空格、逗号、顿号、分号、冒号都能分开，分隔符不留进备注
+  const note: string = t.substring(m[0].length).replace(/^[\s,，、;；:：]+/, '');
   return { ok: true, cents: sign * cents, note: note, err: '' };
 }
 
