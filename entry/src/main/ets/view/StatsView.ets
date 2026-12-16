@@ -270,7 +270,7 @@ export struct StatsView {
             .fontSize(FONT_SUB)
             .fontColor(COL_SUB)
             .layoutWeight(1)
-          Text('资金池余额见记账页顶部')
+          Text('余额见记账页顶部')
             .fontSize(FONT_SUB)
             .fontColor(COL_SUB)
         }

@@ -2,7 +2,8 @@ import { Store } from '../model/Store';
 import { Entry, EntryKind, Member, MemberInfo, PeriodSum, SCOPE_ALL, ViewScope } from '../model/Types';
 import { fmtDayLabel, fmtSigned, fmtTime, parseInput, fmtPlain, monthKey } from '../model/Fmt';
 import {
-  openingBalance, entriesOfMonth, sumPeriod, filterScopeList, netBalance, capitalTotal
+  entriesOfMonth, sumPeriod, filterScopeList, capitalTotal,
+  memberBalance, poolBalance, openingMember, openingPool
 } from '../model/Stats';
 import {
   COL_ACCENT, COL_ACCENT_BG, COL_BG, COL_CARD, COL_EXPENSE, COL_INCOME,
@@ -87,23 +88,48 @@ export struct HomeView {
     return filterScopeList(this.entries, this.scope);
   }
 
-  /** 期初余额：按资金池算，与视角无关 */
+  /** 期初余额：看总账时是全体期初，看某人时是这个人的期初 */
   private opening(): number {
-    return openingBalance(this.entries, this.currentMonth());
+    if (this.scope === SCOPE_ALL) {
+      return openingPool(this.entries, this.currentMonth());
+    }
+    return openingMember(this.entries, this.scope, this.currentMonth());
   }
 
+  /** 本月收支：看某人时只算这个人的收入与支出 */
   private monthSum(): PeriodSum {
-    return sumPeriod(this.entries, this.currentMonth());
+    if (this.scope === SCOPE_ALL) {
+      return sumPeriod(this.entries, this.currentMonth());
+    }
+    const mine: Entry[] = [];
+    for (let i = 0; i < this.entries.length; i++) {
+      const e: Entry = this.entries[i];
+      if (e.kind !== 'transfer' && e.member === this.scope) {
+        mine.push(e);
+      }
+    }
+    return sumPeriod(mine, this.currentMonth());
   }
 
-  /** 资金池余额：全部流水净额（出资 +、收入 +、支出 -、转账 -） */
-  private endBalance(): number {
-    return netBalance(this.entries);
+  /** 我看到的余额：看总账时等于总余额，看某人时是这个人的余额 */
+  private myBalance(): number {
+    if (this.scope === SCOPE_ALL) {
+      return poolBalance(this.entries);
+    }
+    return memberBalance(this.entries, this.scope);
   }
 
-  /** 累计出资：合伙人们一共投进来多少钱 */
-  private allBalance(): number {
-    return capitalTotal(this.entries);
+  /** 总余额：全部合伙人的合计，转账不影响 */
+  private totalBalance(): number {
+    return poolBalance(this.entries);
+  }
+
+  /** 当前视角的名字，用于标题 */
+  private scopeName(): string {
+    if (this.scope === SCOPE_ALL) {
+      return '总余额';
+    }
+    return Store.memberName(this.scope) + ' 的余额';
   }
 
   /** 当前可见的明细：当月，或全部 */
@@ -311,23 +337,23 @@ export struct HomeView {
 
         Row() {
           Column() {
-            Text('资金池余额')
+            Text(this.scopeName())
               .fontSize(FONT_SUB)
               .fontColor(COL_SUB)
-            Text(fmtPlain(this.endBalance()))
+            Text(fmtPlain(this.myBalance()))
               .fontSize(30)
               .fontWeight(FontWeight.Bold)
-              .fontColor(this.endBalance() >= 0 ? COL_TEXT : COL_EXPENSE)
+              .fontColor(this.myBalance() >= 0 ? COL_TEXT : COL_EXPENSE)
               .margin({ top: 2 })
           }
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1)
 
           Column() {
-            Text('累计出资')
+            Text(this.scope === SCOPE_ALL ? '累计出资' : '总余额')
               .fontSize(FONT_SUB)
               .fontColor(COL_SUB)
-            Text(fmtPlain(this.allBalance()))
+            Text(fmtPlain(this.scope === SCOPE_ALL ? capitalTotal(this.entries) : this.totalBalance()))
               .fontSize(FONT_BODY + 4)
               .fontColor(COL_INCOME)
               .margin({ top: 2 })

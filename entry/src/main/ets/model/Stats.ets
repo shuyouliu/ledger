@@ -1,15 +1,16 @@
 import { CatSum, Entry, MonthTrend, PeriodStats, PeriodSum, ViewScope, YearSum } from './Types';
 import { monthKey } from './Fmt';
 
-/** 按视角过滤：ALL 不过滤，A/B 只留对应成员 */
+/** 按视角过滤：ALL 不过滤；单视角时留自己的账，外加别人转给自己的那条转账 */
 export function filterScope(entries: Entry[], scope: ViewScope): Entry[] {
   if (scope === 'ALL') {
     return entries;
   }
   const out: Entry[] = [];
   for (let i = 0; i < entries.length; i++) {
-    if (entries[i].member === scope) {
-      out.push(entries[i]);
+    const e: Entry = entries[i];
+    if (e.member === scope || (e.kind === 'transfer' && e.toMember === scope)) {
+      out.push(e);
     }
   }
   return out;
@@ -26,6 +27,60 @@ export function netBalance(entries: Entry[]): number {
     net += entries[i].cents;
   }
   return net;
+}
+
+/**
+ * 总余额（资金池）：出资 + 收入 - 支出，转账不计入。
+ * 转账是合伙人之间的内部划转，钱没离开这个盘子，总额不变。
+ */
+export function poolBalance(entries: Entry[]): number {
+  let net: number = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const e: Entry = entries[i];
+    if (e.kind !== 'transfer') {
+      net += e.cents;
+    }
+  }
+  return net;
+}
+
+/**
+ * 某位合伙人的余额：自己的出资 + 自己的收入 - 自己的支出
+ * + 别人转给他的 - 他转给别人的。
+ * 视角余额之和恒等于总余额。
+ */
+export function memberBalance(entries: Entry[], member: string): number {
+  let v: number = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const e: Entry = entries[i];
+    if (e.kind === 'transfer') {
+      if (e.cents < 0) {
+        if (e.member === member) {
+          v += e.cents;
+        }
+        if (e.toMember === member) {
+          v += -e.cents;
+        }
+      }
+      continue;
+    }
+    if (e.member === member) {
+      v += e.cents;
+    }
+  }
+  return v;
+}
+
+/** 某成员收到的转账合计（正数，分） */
+export function receivedOf(entries: Entry[], member: string): number {
+  let sum: number = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const e: Entry = entries[i];
+    if (e.kind === 'transfer' && e.cents < 0 && e.toMember === member) {
+      sum += -e.cents;
+    }
+  }
+  return sum;
 }
 
 /** 累计出资：所有「出资」金额之和（正数，单位：分） */
@@ -64,21 +119,10 @@ export function takenOf(entries: Entry[], member: string): number {
   return sum;
 }
 
-/** 列表用：按视角过滤。
- *  出资、转账是合伙人的公共动作，任何视角都要看到；
- *  收入、支出才按「记在谁名下」筛。 */
+/** 列表用：按视角过滤。看某人时只留他自己的出资、自己的收支，
+ *  外加「别人转给他的」那条转账（自己要转出去的也留着，否则余额对不上）。 */
 export function filterScopeList(entries: Entry[], scope: ViewScope): Entry[] {
-  if (scope === 'ALL') {
-    return entries;
-  }
-  const out: Entry[] = [];
-  for (let i = 0; i < entries.length; i++) {
-    const e: Entry = entries[i];
-    if (e.kind === 'capital' || e.kind === 'transfer' || e.member === scope) {
-      out.push(e);
-    }
-  }
-  return out;
+  return filterScope(entries, scope);
 }
 
 /** 一段账目的收入/支出/笔数。传空 month 表示不限月份。
@@ -95,6 +139,9 @@ export function sumPeriod(entries: Entry[], month: string): PeriodSum {
       out.income += e.cents;
     } else if (e.kind === 'expense' && e.cents < 0) {
       out.expense += -e.cents;
+    } else {
+      // 出资、转账不算收支笔数
+      out.count--;
     }
   }
   return out;
@@ -212,6 +259,46 @@ export function openingBalance(entries: Entry[], month: string): number {
     }
   }
   return net;
+}
+
+/** 指定月份之前的总余额（期初，单位：分）。转账不计入。 */
+export function openingPool(entries: Entry[], month: string): number {
+  const start: number = monthStartByKey(month);
+  let net: number = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const e: Entry = entries[i];
+    if ((start > 0 && e.ts < start) && e.kind !== 'transfer') {
+      net += e.cents;
+    }
+  }
+  return net;
+}
+
+/** 指定月份之前某位合伙人的余额（期初，单位：分） */
+export function openingMember(entries: Entry[], member: string, month: string): number {
+  const start: number = monthStartByKey(month);
+  let v: number = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const e: Entry = entries[i];
+    if (!(start > 0 && e.ts < start)) {
+      continue;
+    }
+    if (e.kind === 'transfer') {
+      if (e.cents < 0) {
+        if (e.member === member) {
+          v += e.cents;
+        }
+        if (e.toMember === member) {
+          v += -e.cents;
+        }
+      }
+      continue;
+    }
+    if (e.member === member) {
+      v += e.cents;
+    }
+  }
+  return v;
 }
 
 /** 取指定月份的明细；month 为空表示全部 */

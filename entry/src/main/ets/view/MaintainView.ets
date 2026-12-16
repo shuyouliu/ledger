@@ -1,6 +1,6 @@
 import { Store } from '../model/Store';
 import { BookInfo, Entry, MemberInfo, ViewScope } from '../model/Types';
-import { capitalOf, takenOf } from '../model/Stats';
+import { capitalOf, memberBalance } from '../model/Stats';
 import { fmtPlain } from '../model/Fmt';
 import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
@@ -67,9 +67,9 @@ export struct MaintainView {
     return capitalOf(this.entries, id);
   }
 
-  /** 某成员累计从资金池转走 */
-  private memberTaken(id: string): number {
-    return takenOf(this.entries, id);
+  /** 某成员当前余额（出资 + 自己收支 + 转入 - 转出） */
+  private memberNow(id: string): number {
+    return memberBalance(this.entries, id);
   }
 
   private stamp(): string {
@@ -423,7 +423,7 @@ export struct MaintainView {
             Text(mi.name)
               .fontSize(FONT_BODY)
               .fontColor(COL_TEXT)
-            Text('出资 ' + fmtPlain(this.memberCapital(mi.id)) + ' · 转出 ' + fmtPlain(this.memberTaken(mi.id)))
+            Text('出资 ' + fmtPlain(this.memberCapital(mi.id)) + ' · 余额 ' + fmtPlain(this.memberNow(mi.id)))
               .fontSize(FONT_SUB)
               .fontColor(COL_SUB)
               .margin({ top: 3 })
@@ -516,7 +516,7 @@ export struct MaintainView {
               }, (mi: MemberInfo) => mi.id + '-' + mi.name)
             }
             .width('100%')
-            Text('切换视角只影响流水和统计看谁的账，资金池余额始终是全部合伙人的合计。')
+            Text('切换视角后，余额、流水、统计都只看这个人的账；总余额是全部合伙人的合计，不受视角影响。')
               .fontSize(FONT_SUB)
               .fontColor(COL_SUB)
               .width('100%')
