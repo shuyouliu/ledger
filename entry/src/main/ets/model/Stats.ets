@@ -1,5 +1,40 @@
-import { CatSum, Entry, MonthTrend, PeriodStats, PeriodSum, ViewScope, YearSum } from './Types';
+import { CatSum, Entry, KindSum, MonthTrend, PeriodStats, PeriodSum, ViewScope, YearSum } from './Types';
 import { monthKey } from './Fmt';
+
+/** 统计页的流水类型筛选：'all' 表示不筛 */
+export function filterKind(entries: Entry[], kind: string): Entry[] {
+  if (kind === 'all' || kind.length === 0) {
+    return entries;
+  }
+  const out: Entry[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    if (entries[i].kind === kind) {
+      out.push(entries[i]);
+    }
+  }
+  return out;
+}
+
+/**
+ * 某段时间、某一种流水类型的合计与笔数。
+ * 金额一律取绝对值：支出/转账本身存负数，展示时不该出现负号。
+ */
+export function sumKind(entries: Entry[], month: string, kind: string): KindSum {
+  let total: number = 0;
+  let count: number = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const e: Entry = entries[i];
+    if (kind !== 'all' && kind.length > 0 && e.kind !== kind) {
+      continue;
+    }
+    if (month.length > 0 && monthKey(e.ts) !== month) {
+      continue;
+    }
+    total += Math.abs(e.cents);
+    count++;
+  }
+  return { total: total, count: count };
+}
 
 /** 按视角过滤：ALL 不过滤；单视角时留自己的账，外加别人转给自己的那条转账 */
 export function filterScope(entries: Entry[], scope: ViewScope): Entry[] {

@@ -345,20 +345,28 @@ export struct MaintainView {
             .backgroundColor(COL_BG)
             .borderRadius(8)
             .layoutWeight(1)
+            .id('rk_book')
+            .onAppear(() => {
+              setTimeout(() => {
+                this.getUIContext().getFocusController().requestFocus('rk_book');
+              }, 120);
+            })
             .onChange((v: string) => {
               this.bookRenameText = v;
             })
           Text('确定')
             .fontSize(FONT_SUB)
             .fontColor(COL_ACCENT)
-            .margin({ left: 10 })
+            .margin({ left: 6 })
+            .responseRegion({ x: '-25%', y: '-60%', width: '150%', height: '220%' })
             .onClick(() => {
               this.confirmRenameBook();
             })
           Text('取消')
             .fontSize(FONT_SUB)
             .fontColor(COL_SUB)
-            .margin({ left: 10 })
+            .margin({ left: 6 })
+            .responseRegion({ x: '-25%', y: '-60%', width: '150%', height: '220%' })
             .onClick(() => {
               this.renamingBook = '';
               this.err = '';
@@ -397,13 +405,15 @@ export struct MaintainView {
           Text('改名')
             .fontSize(FONT_SUB)
             .fontColor(COL_ACCENT)
-            .margin({ right: 14 })
+            .margin({ right: 6 })
+            .responseRegion({ x: '-30%', y: '-60%', width: '160%', height: '220%' })
             .onClick(() => {
               this.startRenameBook(b);
             })
           Text('删除')
             .fontSize(FONT_SUB)
             .fontColor(COL_EXPENSE)
+            .responseRegion({ x: '-20%', y: '-60%', width: '150%', height: '220%' })
             .onClick(() => {
               this.removeBook(b);
             })
@@ -426,20 +436,28 @@ export struct MaintainView {
             .backgroundColor(COL_BG)
             .borderRadius(8)
             .layoutWeight(1)
+            .id('rk_member')
+            .onAppear(() => {
+              setTimeout(() => {
+                this.getUIContext().getFocusController().requestFocus('rk_member');
+              }, 120);
+            })
             .onChange((v: string) => {
               this.renameText = v;
             })
           Text('确定')
             .fontSize(FONT_SUB)
             .fontColor(COL_ACCENT)
-            .margin({ left: 10 })
+            .margin({ left: 6 })
+            .responseRegion({ x: '-25%', y: '-60%', width: '150%', height: '220%' })
             .onClick(() => {
               this.confirmRename();
             })
           Text('取消')
             .fontSize(FONT_SUB)
             .fontColor(COL_SUB)
-            .margin({ left: 10 })
+            .margin({ left: 6 })
+            .responseRegion({ x: '-25%', y: '-60%', width: '150%', height: '220%' })
             .onClick(() => {
               this.renaming = '';
               this.err = '';
@@ -463,13 +481,15 @@ export struct MaintainView {
           Text('改名')
             .fontSize(FONT_SUB)
             .fontColor(COL_ACCENT)
-            .margin({ right: 14 })
+            .margin({ right: 6 })
+            .responseRegion({ x: '-30%', y: '-60%', width: '160%', height: '220%' })
             .onClick(() => {
               this.startRename(mi);
             })
           Text('删除')
             .fontSize(FONT_SUB)
             .fontColor(COL_EXPENSE)
+            .responseRegion({ x: '-20%', y: '-60%', width: '150%', height: '220%' })
             .onClick(() => {
               this.removeMember(mi);
             })

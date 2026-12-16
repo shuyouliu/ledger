@@ -84,6 +84,12 @@ export interface PeriodSum {
   count: number;
 }
 
+/** 按单一流水类型汇总（统计页筛选用） */
+export interface KindSum {
+  total: number;   // 分，取绝对值
+  count: number;   // 笔数
+}
+
 /** 一段账目的支出概览指标（单位：分） */
 export interface PeriodStats {
   expenseCount: number;   // 支出笔数

@@ -1,7 +1,10 @@
 import { Store } from '../model/Store';
-import { CatSum, Entry, MemberInfo, MonthTrend, PeriodStats, PeriodSum, ViewScope, YearSum } from '../model/Types';
+import { CatSum, Entry, KindSum, MemberInfo, MonthTrend, PeriodStats, PeriodSum, ViewScope, YearSum } from '../model/Types';
 import { fmtPlain, fmtSigned, fmtDay, monthKey } from '../model/Fmt';
-import { allMonths, entriesOfCategory, filterScope, monthlyTrend, periodStats, shiftMonth, sumByCategory, sumByYear, sumPeriod } from '../model/Stats';
+import {
+  allMonths, entriesOfCategory, entriesOfMonth, filterKind, filterScope, monthlyTrend,
+  periodStats, shiftMonth, sumByCategory, sumByYear, sumKind, sumPeriod
+} from '../model/Stats';
 import {
   COL_ACCENT, COL_ACCENT_BG, COL_CARD, COL_EXPENSE, COL_INCOME,
   COL_SUB, COL_TEXT, FONT_BODY, FONT_SUB, PAD, RADIUS
@@ -24,9 +27,63 @@ export struct StatsView {
   @State month: string = monthKey(Date.now()); // 空字符串表示「全部」
   @State expanded: string = '';
   @State showMonthList: boolean = false;
+  /** 流水类型筛选：all / expense / income / capital / transfer */
+  @State kindFilter: string = 'all';
 
   private memberList(): MemberInfo[] {
     return this.members;
+  }
+
+  private kindName(k: string): string {
+    if (k === 'expense') {
+      return '支出';
+    }
+    if (k === 'income') {
+      return '收入';
+    }
+    if (k === 'capital') {
+      return '出资';
+    }
+    if (k === 'transfer') {
+      return '转账';
+    }
+    return '全部';
+  }
+
+  private kindColor(k: string): string {
+    if (k === 'expense') {
+      return COL_EXPENSE;
+    }
+    if (k === 'income' || k === 'capital') {
+      return COL_INCOME;
+    }
+    return COL_ACCENT;
+  }
+
+  /** 当前筛选类型的合计与笔数 */
+  private kindSum(): KindSum {
+    return sumKind(this.scoped(), this.month, this.kindFilter);
+  }
+
+  /** 明细列表：当前视角 + 当前时间段 + 当前类型，Store 已是新的在前 */
+  private detailList(): Entry[] {
+    return filterKind(entriesOfMonth(this.scoped(), this.month), this.kindFilter);
+  }
+
+  private detailMeta(e: Entry): string {
+    let s: string = fmtDay(e.ts);
+    if (e.cat.length > 0) {
+      s += ' · ' + e.cat;
+    }
+    if (e.kind === 'transfer') {
+      s += ' · 转给 ' + Store.memberName(e.toMember === undefined ? '' : e.toMember);
+    }
+    return s;
+  }
+
+  /** 筛选条的顺序 */
+  private kindTabs(): string[] {
+    return ['all', 'expense', 'income', 'capital', 'transfer'];
   }
 
   private yearSums(): YearSum[] {
@@ -157,6 +214,55 @@ export struct StatsView {
     })
   }
 
+  /** 明细里显示的金额：站在当前视角，「别人转给我的」看成收到，其余按原符号 */
+  private rowCents(e: Entry): number {
+    if (e.kind === 'transfer' && this.scope !== 'ALL' &&
+      e.member !== this.scope && e.toMember === this.scope) {
+      return -e.cents;
+    }
+    return e.cents;
+  }
+
+  @Builder
+  DetailRow(e: Entry) {
+    Column() {
+      Row() {
+        Text(e.note.length > 0 ? e.note : '（无备注）')
+          .fontSize(FONT_BODY)
+          .fontColor(e.note.length > 0 ? COL_TEXT : COL_SUB)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+        Text(fmtSigned(this.rowCents(e)))
+          .fontSize(FONT_BODY)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.rowCents(e) >= 0 ? COL_INCOME : COL_EXPENSE)
+          .margin({ left: 8 })
+      }
+      .width('100%')
+
+      Row() {
+        Text(this.detailMeta(e))
+          .fontSize(FONT_SUB)
+          .fontColor(COL_SUB)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+        Text(this.kindName(e.kind))
+          .fontSize(FONT_SUB)
+          .fontColor(COL_SUB)
+          .margin({ left: 8 })
+      }
+      .width('100%')
+      .margin({ top: 4 })
+    }
+    .width('100%')
+    .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+    .backgroundColor(COL_CARD)
+    .borderRadius(RADIUS)
+    .margin({ bottom: 8 })
+  }
+
   build() {
     Column() {
       // ---- 视角 + 时间段切换 ----
@@ -252,30 +358,83 @@ export struct StatsView {
         .padding({ left: PAD, right: PAD, bottom: 4 })
       }
 
+      // ---- 流水类型筛选：全部 / 支出 / 收入 / 出资 / 转账 ----
+      Scroll() {
+        Row() {
+          ForEach(this.kindTabs(), (k: string) => {
+            Text(this.kindName(k))
+              .fontSize(FONT_SUB)
+              .fontColor(this.kindFilter === k ? Color.White : COL_SUB)
+              .backgroundColor(this.kindFilter === k ? COL_ACCENT : COL_CARD)
+              .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+              .borderRadius(12)
+              .margin({ right: 6 })
+              .onClick(() => {
+                this.kindFilter = k;
+                this.expanded = '';
+              })
+          }, (k: string) => 'k' + k)
+        }
+      }
+      .scrollable(ScrollDirection.Horizontal)
+      .scrollBar(BarState.Off)
+      .width('100%')
+      .padding({ left: PAD, right: PAD, bottom: 10 })
+
       // ---- 合计 ----
       Column() {
-        Row() {
-          SumCell({ label: '收入', value: fmtPlain(this.sum().income), color: COL_INCOME })
-          SumCell({ label: '支出', value: fmtPlain(this.sum().expense), color: COL_EXPENSE })
-          SumCell({
-            label: '收支结余',
-            value: fmtPlain(this.sum().income - this.sum().expense),
-            color: this.sum().income - this.sum().expense >= 0 ? COL_INCOME : COL_EXPENSE
-          })
-        }
-        .width('100%')
+        if (this.kindFilter === 'all') {
+          Row() {
+            SumCell({ label: '收入', value: fmtPlain(this.sum().income), color: COL_INCOME })
+            SumCell({ label: '支出', value: fmtPlain(this.sum().expense), color: COL_EXPENSE })
+            SumCell({
+              label: '收支结余',
+              value: fmtPlain(this.sum().income - this.sum().expense),
+              color: this.sum().income - this.sum().expense >= 0 ? COL_INCOME : COL_EXPENSE
+            })
+          }
+          .width('100%')
 
-        Row() {
-          Text(this.sum().count.toString() + ' 笔')
-            .fontSize(FONT_SUB)
-            .fontColor(COL_SUB)
-            .layoutWeight(1)
-          Text('余额见记账页顶部')
-            .fontSize(FONT_SUB)
-            .fontColor(COL_SUB)
+          Row() {
+            Text(this.sum().count.toString() + ' 笔')
+              .fontSize(FONT_SUB)
+              .fontColor(COL_SUB)
+              .layoutWeight(1)
+            Text('余额见记账页顶部')
+              .fontSize(FONT_SUB)
+              .fontColor(COL_SUB)
+          }
+          .width('100%')
+          .margin({ top: 8 })
+        } else {
+          Row() {
+            SumCell({
+              label: this.kindName(this.kindFilter) + '合计',
+              value: fmtPlain(this.kindSum().total),
+              color: this.kindColor(this.kindFilter)
+            })
+            SumCell({
+              label: '笔数',
+              value: this.kindSum().count.toString() + ' 笔',
+              color: COL_TEXT
+            })
+            SumCell({
+              label: '平均每笔',
+              value: fmtPlain(this.kindSum().count > 0 ? Math.round(this.kindSum().total / this.kindSum().count) : 0),
+              color: COL_SUB
+            })
+          }
+          .width('100%')
+
+          Row() {
+            Text(this.periodLabel() + ' · 按时间从新到旧')
+              .fontSize(FONT_SUB)
+              .fontColor(COL_SUB)
+              .layoutWeight(1)
+          }
+          .width('100%')
+          .margin({ top: 8 })
         }
-        .width('100%')
-        .margin({ top: 8 })
       }
       .width('100%')
       .padding(14)
@@ -283,6 +442,8 @@ export struct StatsView {
       .borderRadius(RADIUS)
       .margin({ left: PAD, right: PAD, bottom: 12 })
 
+      // 支出概览、趋势、年度只在「全部」时显示；筛到单一类型时整屏让给明细
+      if (this.kindFilter === 'all') {
       // ---- 支出概览 ----
       Column() {
         Row() {
@@ -349,26 +510,49 @@ export struct StatsView {
         .width('100%')
         .padding({ left: PAD, right: PAD, bottom: 4 })
       }
+      }
 
       // ---- 分类汇总 ----
-      List() {
-        ForEach(this.catSums(), (s: CatSum) => {
-          ListItem() {
-            this.CatRow(s);
-          }
-        }, (s: CatSum) => 'c' + s.cat + '-' + s.income.toString() + '-' + s.expense.toString() +
-          '-' + s.count.toString())
-      }
-      .width('100%')
-      .layoutWeight(1)
-      .padding({ left: PAD, right: PAD })
-      .scrollBar(BarState.Off)
+      if (this.kindFilter === 'all') {
+        List() {
+          ForEach(this.catSums(), (s: CatSum) => {
+            ListItem() {
+              this.CatRow(s);
+            }
+          }, (s: CatSum) => 'c' + s.cat + '-' + s.income.toString() + '-' + s.expense.toString() +
+            '-' + s.count.toString())
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .padding({ left: PAD, right: PAD })
+        .scrollBar(BarState.Off)
 
-      if (this.catSums().length === 0) {
-        Text('这个时间段还没有账目')
-          .fontSize(FONT_SUB)
-          .fontColor(COL_SUB)
-          .margin({ bottom: 24 })
+        if (this.catSums().length === 0) {
+          Text('这个时间段还没有账目')
+            .fontSize(FONT_SUB)
+            .fontColor(COL_SUB)
+            .margin({ bottom: 24 })
+        }
+      } else {
+        // ---- 单一类型明细：备注、分类、日期、金额 ----
+        List() {
+          ForEach(this.detailList(), (e: Entry) => {
+            ListItem() {
+              this.DetailRow(e);
+            }
+          }, (e: Entry) => 'q' + e.id.toString() + '-' + e.cents.toString() + '-' + e.note + '-' + e.cat)
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .padding({ left: PAD, right: PAD })
+        .scrollBar(BarState.Off)
+
+        if (this.detailList().length === 0) {
+          Text('这个时间段没有' + this.kindName(this.kindFilter) + '记录')
+            .fontSize(FONT_SUB)
+            .fontColor(COL_SUB)
+            .margin({ bottom: 24 })
+        }
       }
     }
     .width('100%')

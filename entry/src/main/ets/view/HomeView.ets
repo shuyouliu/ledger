@@ -7,7 +7,7 @@ import {
 } from '../model/Stats';
 import {
   COL_ACCENT, COL_ACCENT_BG, COL_BG, COL_CARD, COL_EXPENSE, COL_INCOME,
-  COL_LINE, COL_SUB, COL_TEXT, FONT_BODY, FONT_SUB, PAD, RADIUS
+  COL_SUB, COL_TEXT, FONT_BODY, FONT_SUB, PAD, RADIUS
 } from './Theme';
 import { SumCell } from './Cells';
 
@@ -41,8 +41,6 @@ export struct HomeView {
   @State payer: Member = '';
   @State toMember: Member = '';
   @State entryKind: EntryKind = 'expense';
-  /** 「更多」抽屉：出资、转账这类低频动作收在里面 */
-  @State drawer: boolean = false;
   onEdit: (e: Entry) => void = () => {
   };
   /** 本地账目变更后通知父级刷新数据版本号 */
@@ -56,11 +54,37 @@ export struct HomeView {
     if (this.payer.length === 0) {
       this.payer = Store.defaultMemberId();
     }
-    if (this.toMember.length === 0) {
-      if (this.members.length > 1) {
-        this.toMember = this.members[1].id;
+    this.fixToMember();
+  }
+
+  /** 可选的转入方：永远排除自己，转账不能转给自己 */
+  private toList(): MemberInfo[] {
+    const out: MemberInfo[] = [];
+    for (let i = 0; i < this.members.length; i++) {
+      if (this.members[i].id !== this.payer) {
+        out.push(this.members[i]);
       }
     }
+    return out;
+  }
+
+  /** 转入方校正：为空、等于自己、或已不在候选里时，落到第一个可选的合伙人 */
+  private fixToMember(): void {
+    const list: MemberInfo[] = this.toList();
+    if (list.length === 0) {
+      this.toMember = '';
+      return;
+    }
+    if (this.toMember.length === 0) {
+      this.toMember = list[0].id;
+      return;
+    }
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === this.toMember) {
+        return;
+      }
+    }
+    this.toMember = list[0].id;
   }
 
   /** 分类被删掉后，选中项要跟着换，否则会继续用已删除的分类记账 */
@@ -273,6 +297,28 @@ export struct HomeView {
   }
 
 
+  /** 出资 / 转账：和 − + 同一排直接点，不再收进抽屉 */
+  @Builder
+  KindBtn(label: string, k: EntryKind) {
+    Text(label)
+      .fontSize(FONT_SUB)
+      .height(38)
+      .textAlign(TextAlign.Center)
+      .padding({ left: 12, right: 12 })
+      .fontColor(this.entryKind === k ? Color.White : COL_ACCENT)
+      .backgroundColor(this.entryKind === k ? COL_ACCENT : COL_ACCENT_BG)
+      .borderRadius(10)
+      .margin({ right: 6 })
+      .onClick(() => {
+        this.entryKind = k;
+        this.hint = '';
+        if (k === 'transfer') {
+          this.fixToMember();
+        }
+      })
+  }
+
+
   @Builder
   CatChip(name: string) {
     Text(name)
@@ -299,6 +345,8 @@ export struct HomeView {
       .onClick(() => {
         this.payer = mi.id;
         this.hint = '';
+        // 换了付款人，转入方要重新校正，否则可能出现「转给自己」
+        this.fixToMember();
       })
   }
 
@@ -391,28 +439,12 @@ export struct HomeView {
 
       // ---- 输入区 ----
       Column() {
-        // 收支用符号切换，出资/转账收进「更多」
+        // 四种流水类型都在这一排直接点
         Row() {
           this.SignBtn('−', 'expense')
           this.SignBtn('+', 'income')
-          if (this.entryKind === 'capital' || this.entryKind === 'transfer') {
-            Text(this.kindLabel(this.entryKind))
-              .fontSize(FONT_SUB)
-              .fontColor(COL_ACCENT)
-              .backgroundColor(COL_ACCENT_BG)
-              .borderRadius(10)
-              .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          }
-          Blank()
-          Text('出资 · 转账')
-            .fontSize(FONT_SUB)
-            .fontColor(COL_SUB)
-            .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-            .backgroundColor('#E6E8EC')
-            .borderRadius(10)
-            .onClick(() => {
-              this.drawer = true;
-            })
+          this.KindBtn('出资', 'capital')
+          this.KindBtn('转账', 'transfer')
         }
         .width('100%')
         .margin({ bottom: 10 })
@@ -425,7 +457,7 @@ export struct HomeView {
               .margin({ right: 10 })
             Scroll() {
               Row() {
-                ForEach(this.memberList(), (mi: MemberInfo) => {
+                ForEach(this.toList(), (mi: MemberInfo) => {
                   this.ToMemberChip(mi);
                 }, (mi: MemberInfo) => 't' + mi.id + '-' + mi.name)
               }
@@ -612,100 +644,6 @@ export struct HomeView {
       .width('100%')
       .height('100%')
       .backgroundColor(COL_BG)
-
-      // ---- 低频动作抽屉：出资 / 转账 ----
-      if (this.drawer) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#66000000')
-          .onClick(() => {
-            this.drawer = false;
-          })
-
-        Column() {
-          Row() {
-            Text('其他记账动作')
-              .fontSize(FONT_BODY)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(COL_TEXT)
-              .layoutWeight(1)
-            Text('关闭')
-              .fontSize(FONT_SUB)
-              .fontColor(COL_SUB)
-              .onClick(() => {
-                this.drawer = false;
-              })
-          }
-          .width('100%')
-          .padding({ left: PAD, right: PAD, top: 18, bottom: 10 })
-
-          Row() {
-            Column() {
-              Text('出资')
-                .fontSize(FONT_BODY)
-                .fontColor(this.entryKind === 'capital' ? COL_ACCENT : COL_TEXT)
-              Text('把钱投进共同资金池，记在当前视角的人名下')
-                .fontSize(FONT_SUB)
-                .fontColor(COL_SUB)
-                .margin({ top: 4 })
-            }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1)
-
-            if (this.entryKind === 'capital') {
-              Text('已选')
-                .fontSize(FONT_SUB)
-                .fontColor(COL_ACCENT)
-            }
-          }
-          .width('100%')
-          .padding({ left: PAD, right: PAD, top: 16, bottom: 16 })
-          .onClick(() => {
-            this.entryKind = 'capital';
-            this.drawer = false;
-            this.hint = '';
-          })
-
-          Divider().color(COL_LINE).margin({ left: PAD, right: PAD })
-
-          Row() {
-            Column() {
-              Text('转账')
-                .fontSize(FONT_BODY)
-                .fontColor(this.entryKind === 'transfer' ? COL_ACCENT : COL_TEXT)
-              Text('合伙人之间划转，钱没离开这个盘子')
-                .fontSize(FONT_SUB)
-                .fontColor(COL_SUB)
-                .margin({ top: 4 })
-            }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1)
-
-            if (this.entryKind === 'transfer') {
-              Text('已选')
-                .fontSize(FONT_SUB)
-                .fontColor(COL_ACCENT)
-            }
-          }
-          .width('100%')
-          .padding({ left: PAD, right: PAD, top: 16, bottom: 16 })
-          .onClick(() => {
-            this.entryKind = 'transfer';
-            this.drawer = false;
-            this.hint = '';
-          })
-
-          Text('选好后回到上面填金额、选分类，点「记」入账')
-            .fontSize(FONT_SUB)
-            .fontColor(COL_SUB)
-            .width('100%')
-            .padding({ left: PAD, right: PAD, top: 4, bottom: 24 })
-        }
-        .width('100%')
-        .backgroundColor(COL_CARD)
-        .borderRadius({ topLeft: 20, topRight: 20 })
-      }
     }
     .width('100%')
     .height('100%')

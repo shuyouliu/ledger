@@ -96,20 +96,28 @@ export struct CategorySheet {
             .backgroundColor(COL_BG)
             .borderRadius(8)
             .layoutWeight(1)
+            .id('rk_cat')
+            .onAppear(() => {
+              setTimeout(() => {
+                this.getUIContext().getFocusController().requestFocus('rk_cat');
+              }, 120);
+            })
             .onChange((v: string) => {
               this.renameText = v;
             })
           Text('确定')
             .fontSize(FONT_SUB)
             .fontColor(COL_ACCENT)
-            .margin({ left: 10 })
+            .margin({ left: 6 })
+            .responseRegion({ x: '-25%', y: '-60%', width: '150%', height: '220%' })
             .onClick(() => {
               this.confirmRename();
             })
           Text('取消')
             .fontSize(FONT_SUB)
             .fontColor(COL_SUB)
-            .margin({ left: 10 })
+            .margin({ left: 6 })
+            .responseRegion({ x: '-25%', y: '-60%', width: '150%', height: '220%' })
             .onClick(() => {
               this.renaming = '';
               this.err = '';
@@ -130,7 +138,8 @@ export struct CategorySheet {
           Text('改名')
             .fontSize(FONT_SUB)
             .fontColor(COL_ACCENT)
-            .margin({ right: 12 })
+            .margin({ right: 6 })
+            .responseRegion({ x: '-30%', y: '-60%', width: '160%', height: '220%' })
             .onClick(() => {
               this.renaming = name;
               this.renameText = name;
@@ -139,6 +148,7 @@ export struct CategorySheet {
           Text('删除')
             .fontSize(FONT_SUB)
             .fontColor(COL_EXPENSE)
+            .responseRegion({ x: '-20%', y: '-60%', width: '150%', height: '220%' })
             .onClick(() => {
               this.del(name);
             })
