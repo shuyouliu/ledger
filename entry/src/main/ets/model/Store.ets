@@ -1,11 +1,13 @@
 import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { common } from '@kit.AbilityKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   Account, AccountLog, Book, BookInfo, BooksFile, Entry, EntryKind, ImportAccountsResult,
   LedgerData, Member, MemberInfo, SCOPE_ALL
 } from './Types';
 import { memberBalance, poolBalance } from './Stats';
+import { Db, DbSnapshot } from './Db';
 
 /** 归档结果 */
 export interface ArchiveResult {
@@ -66,6 +68,17 @@ export class Store {
   private static ready: boolean = false;
   /** 上次把主文件轮转成备份的日期，用来把「每次写入都读一遍主文件」降到每天一次 */
   private static lastRotateDay: string = '';
+  /** 数据库是否已就绪；就绪后写入走库，未就绪（启动瞬间或开库失败）走原来的 JSON */
+  private static dbReady: boolean = false;
+  /** 上次写 JSON 快照的日期，库模式下每天留一份完整快照兜底 */
+  private static lastSnapshotDay: string = '';
+  /** 数据被数据库接管后，通知界面重新读一遍 */
+  private static readyCb: (() => void) | null = null;
+
+  /** 界面注册回调：数据库接管或从库加载完成后触发刷新 */
+  static onDataReady(cb: () => void): void {
+    Store.readyCb = cb;
+  }
 
   static init(ctx: common.Context): void {
     if (Store.ready) {
@@ -76,6 +89,70 @@ export class Store {
     Store.booksBakPath = ctx.filesDir + '/' + BOOKS_BAK;
     Store.load();
     Store.ready = true;
+    Store.openDb(ctx);
+  }
+
+  /**
+   * 异步开库。开到就把存储切到数据库，开不到（老设备、空间不足）就一直用 JSON，
+   * 界面不需要感知这个切换。
+   */
+  private static openDb(ctx: common.Context): void {
+    Db.open(ctx).then((ok: boolean) => {
+      if (!ok) {
+        return;
+      }
+      Store.adoptDb();
+    });
+  }
+
+  /**
+   * 数据库可用之后：第一次升级把 books.json 里的数据整份灌进库；
+   * 以后启动则从库读回来覆盖内存（库才是准的），再通知界面刷新。
+   */
+  private static adoptDb(): void {
+    try {
+      const migrated: boolean = Db.getMeta('migrated') === '1';
+      hilog.info(0x0000, 'LedgerDb', 'db ready, migrated=%{public}s, books=%{public}d',
+        migrated ? '1' : '0', Store.books.length);
+      if (!migrated) {
+        // 迁移放在一个事务里，失败整体回滚，不会留下半截数据
+        const ok: boolean = Db.replaceAll(Store.books, Store.curId);
+        if (!ok) {
+          hilog.error(0x0000, 'LedgerDb', 'migrate failed, stay on json');
+          return;
+        }
+        Db.setMeta('migrated', '1');
+        Db.setMeta('migratedAt', Date.now().toString());
+        Store.dbReady = true;
+        Store.snapshotJson();
+        hilog.info(0x0000, 'LedgerDb', 'migrate ok, books=%{public}d', Store.books.length);
+      } else {
+        const snap: DbSnapshot | null = Db.loadAll();
+        if (snap === null) {
+          // 库读不出来：退回 JSON 老路径；books.json 是每日快照，仍在原地
+          Store.dbReady = false;
+          hilog.error(0x0000, 'LedgerDb', 'loadAll failed, fallback to json');
+          return;
+        }
+        Store.books = snap.books;
+        // 从库里读回来的数据也过一遍校验，和读 JSON 时口径一致
+        for (let i = 0; i < Store.books.length; i++) {
+          Store.books[i].data = Store.sanitize(Store.books[i].data);
+        }
+        Store.curId = snap.currentId;
+        Store.syncCurrent();
+        Store.dbReady = true;
+        // 启动即刷新一次快照，保证下次启动首帧看到的就是最新数据
+        Store.snapshotJson();
+        hilog.info(0x0000, 'LedgerDb', 'loaded from db, books=%{public}d', Store.books.length);
+      }
+      if (Store.readyCb !== null) {
+        Store.readyCb();
+      }
+    } catch (err) {
+      Store.dbReady = false;
+      hilog.error(0x0000, 'LedgerDb', 'adoptDb exception');
+    }
   }
 
   private static fresh(): LedgerData {
@@ -409,8 +486,12 @@ export class Store {
     });
   }
 
-  /** 只在有变化时调用，整份重写全部账目；写之前把上一份主文件轮转成备份 */
+  /** 数据库就绪后走增量写库；否则仍走原来的整份 JSON 写法 */
   static save(): void {
+    if (Store.dbReady) {
+      Store.saveToDb();
+      return;
+    }
     try {
       Store.rotateBackup();
       if (Store.books.length === 0) {
@@ -430,6 +511,56 @@ export class Store {
       Store.writeText(BOOKS_FILE, JSON.stringify(payload));
     } catch (e) {
       // 写盘失败不打断记账，界面上仍能看到本条；下次成功时一起落盘
+    }
+  }
+
+  /**
+   * 库模式落盘：只写这一笔变动，不再重写整份文件。
+   * 整段在一个事务里完成，中途被杀进程 SQLite 会自己回滚到上一个完整状态。
+   */
+  private static saveToDb(): void {
+    try {
+      if (Store.books.length === 0) {
+        Store.books = Store.initialBooks();
+        Store.curId = Store.books[0].id;
+        Store.syncCurrent();
+      }
+      const b: Book | null = Store.bookById(Store.curId);
+      if (b !== null) {
+        b.data = Store.data;
+      }
+      Db.syncAll(Store.books, Store.curId);
+      // 每天留一份 JSON 完整快照：库万一损坏，这是最后的兜底
+      const d: Date = new Date();
+      const day: string = d.getFullYear().toString() + '-' + (d.getMonth() + 1).toString() +
+        '-' + d.getDate().toString();
+      if (Store.lastSnapshotDay !== day) {
+        Store.snapshotJson();
+      }
+    } catch (e) {
+    }
+  }
+
+  /** 把全部账目写一份 JSON 快照（原子写），并记录当天已写过 */
+  private static snapshotJson(): void {
+    try {
+      const b: Book | null = Store.bookById(Store.curId);
+      if (b !== null) {
+        b.data = Store.data;
+      }
+      if (Store.books.length === 0) {
+        return;
+      }
+      const payload: BooksFile = {
+        version: DATA_VERSION,
+        currentId: Store.curId,
+        books: Store.books
+      };
+      Store.writeText(BOOKS_FILE, JSON.stringify(payload));
+      const d: Date = new Date();
+      Store.lastSnapshotDay = d.getFullYear().toString() + '-' + (d.getMonth() + 1).toString() +
+        '-' + d.getDate().toString();
+    } catch (e) {
     }
   }
 
@@ -1230,12 +1361,32 @@ export class Store {
     }
   }
 
+  /**
+   * 原子写：先写 xxx.tmp，fsync 之后再改名覆盖目标文件。
+   * 这样进程被杀或断电时，要么是旧的完整文件，要么是新的完整文件，
+   * 不会出现「已被截断成空文件」或「写了一半的 JSON」。
+   */
   private static writeText(name: string, text: string): void {
-    const f = fileIo.openSync(Store.dir + '/' + name,
+    const dst: string = Store.dir + '/' + name;
+    const tmp: string = dst + '.tmp';
+    const f = fileIo.openSync(tmp,
       fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
-    const bytes: Uint8Array = util.TextEncoder.create('utf-8').encodeInto(text);
-    fileIo.writeSync(f.fd, bytes.buffer);
-    fileIo.fsyncSync(f.fd);
-    fileIo.closeSync(f);
+    try {
+      const bytes: Uint8Array = util.TextEncoder.create('utf-8').encodeInto(text);
+      fileIo.writeSync(f.fd, bytes.buffer);
+      fileIo.fsyncSync(f.fd);
+    } finally {
+      fileIo.closeSync(f);
+    }
+    try {
+      fileIo.renameSync(tmp, dst);
+    } catch (e) {
+      // 个别文件系统上 rename 不覆盖已存在文件，退回先删再改名
+      try {
+        fileIo.unlinkSync(dst);
+      } catch (e2) {
+      }
+      fileIo.renameSync(tmp, dst);
+    }
   }
 }

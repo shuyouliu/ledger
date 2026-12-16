@@ -35,6 +35,13 @@ struct Index {
     }
     this.refreshData();
     this.scope = Store.defaultMemberId();
+    // 数据库接管（首次迁移完成 / 从库读回）后，界面再刷新一次
+    Store.onDataReady(() => {
+      this.refreshData();
+      if (this.scope.length === 0) {
+        this.scope = Store.defaultMemberId();
+      }
+    });
   }
 
   /** 从数据层重拉全量数据并自增版本号，驱动各页面刷新 */
