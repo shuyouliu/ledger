@@ -34,6 +34,10 @@ privacy_paste.txt
 /.live.*
 /.bk*.json
 /.chk*
+/.v*
+/.vc-*
+/.icon-bak/
+/.shot.*
 /.dev.txt
 /.inst.txt
 /.rev.txt
