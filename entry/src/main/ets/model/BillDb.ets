@@ -186,15 +186,28 @@ export class BillDb {
             'total=?, deposit=?, received=?, prev_debt=?, pay_state=?, remark=?, updated=? WHERE id=?',
             args.concat([id]));
         } else {
-          st.executeSync('INSERT INTO bills (no, title, date, shop_name, shop_phone, shop_addr, manager, ' +
-            'manager_tel, salesman, buyer, buyer_phone, buyer_addr, receiver, total, deposit, received, ' +
-            'prev_debt, pay_state, remark, updated, created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-            args.concat([now]));
-          const q: relationalStore.ResultSet = st.querySqlSync('SELECT last_insert_rowid() AS id', []);
-          if (q.goToNextRow()) {
-            id = q.getLong(q.getColumnIndex('id'));
+          // 不依赖 last_insert_rowid（事务连接与查询连接可能不是同一条），先取下一个 id 再显式插入
+          let nid: number = 0;
+          const rq: relationalStore.ResultSet = st.querySqlSync(
+            'SELECT IFNULL(MAX(id), 0) + 1 AS nid FROM bills', []);
+          if (rq.goToNextRow()) {
+            nid = rq.getLong(rq.getColumnIndex('nid'));
           }
-          q.close();
+          rq.close();
+          if (nid <= 0) {
+            st.rollBack();
+            return 0;
+          }
+          id = nid;
+          const ins: (string | number)[] = [id];
+          for (let k = 0; k < args.length; k++) {
+            ins.push(args[k]);
+          }
+          ins.push(now);
+          st.executeSync('INSERT INTO bills (id, no, title, date, shop_name, shop_phone, shop_addr, manager, ' +
+            'manager_tel, salesman, buyer, buyer_phone, buyer_addr, receiver, total, deposit, received, ' +
+            'prev_debt, pay_state, remark, updated, created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            ins);
         }
         if (id <= 0) {
           st.rollBack();
@@ -208,13 +221,30 @@ export class BillDb {
             [id, i + 1, it.code, it.name, it.spec, it.unit, it.qty, it.priceCents, it.amountCents, it.note]);
         }
         st.commit();
+        // 单据落库后再记客户/商品档案：档案写失败不影响单据本身
+        if (b.buyer.length > 0) {
+          const cu: Customer = { name: b.buyer, phone: b.buyerPhone, addr: b.buyerAddr, used: 0, lastTs: now };
+          BillDb.touchCustomer(cu);
+        }
+        for (let i = 0; i < b.items.length; i++) {
+          const it: BillItem = b.items[i];
+          if (it.name.length === 0) {
+            continue;
+          }
+          const pd: Product = {
+            name: it.name, spec: it.spec, code: it.code, unit: it.unit,
+            priceCents: it.priceCents, note: it.note, used: 0, lastTs: now
+          };
+          BillDb.touchProduct(pd);
+        }
         return id;
       } catch (err) {
         st.rollBack();
-        hilog.error(0x0000, 'BillDb', 'saveBill tx failed');
+        hilog.error(0x0000, 'BillDb', 'saveBill tx failed: %{public}s', JSON.stringify(err));
         return 0;
       }
     } catch (err) {
+      hilog.error(0x0000, 'BillDb', 'saveBill failed: %{public}s', JSON.stringify(err));
       return 0;
     }
   }
@@ -554,6 +584,57 @@ export class BillDb {
       BillDb.saveShop(a.shop);
     }
     return true;
+  }
+
+  /** 一次性回填：老版本存过的单据没进客户/商品档案，这里补一遍，只跑一次 */
+  static backfillArchive(): void {
+    const st: relationalStore.RdbStore | null = Db.raw();
+    if (st === null) {
+      return;
+    }
+    if (Db.getMeta('bill.archfill') === '1') {
+      return;
+    }
+    const now: number = Date.now();
+    try {
+      const rb: relationalStore.ResultSet = st.querySqlSync(
+        'SELECT buyer, buyer_phone, buyer_addr FROM bills', []);
+      const iB: number = rb.getColumnIndex('buyer');
+      const iP: number = rb.getColumnIndex('buyer_phone');
+      const iA: number = rb.getColumnIndex('buyer_addr');
+      while (rb.goToNextRow()) {
+        const nm: string = rb.getString(iB);
+        if (nm.length === 0) {
+          continue;
+        }
+        const cu: Customer = { name: nm, phone: rb.getString(iP), addr: rb.getString(iA), used: 0, lastTs: now };
+        BillDb.touchCustomer(cu);
+      }
+      rb.close();
+      const ri: relationalStore.ResultSet = st.querySqlSync(
+        'SELECT name, spec, code, unit, price, note FROM bill_items', []);
+      const iN: number = ri.getColumnIndex('name');
+      const iSp: number = ri.getColumnIndex('spec');
+      const iC: number = ri.getColumnIndex('code');
+      const iU: number = ri.getColumnIndex('unit');
+      const iPr: number = ri.getColumnIndex('price');
+      const iNo: number = ri.getColumnIndex('note');
+      while (ri.goToNextRow()) {
+        const nm: string = ri.getString(iN);
+        if (nm.length === 0) {
+          continue;
+        }
+        const pd: Product = {
+          name: nm, spec: ri.getString(iSp), code: ri.getString(iC), unit: ri.getString(iU),
+          priceCents: ri.getLong(iPr), note: ri.getString(iNo), used: 0, lastTs: now
+        };
+        BillDb.touchProduct(pd);
+      }
+      ri.close();
+      Db.setMeta('bill.archfill', '1');
+    } catch (err) {
+      hilog.error(0x0000, 'BillDb', 'backfillArchive failed: %{public}s', JSON.stringify(err));
+    }
   }
 
   /** 清空全部单据与档案，清空数据时一起调用 */

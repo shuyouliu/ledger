@@ -25,6 +25,7 @@ export struct BillView {
   @State waiting: boolean = false;
 
   aboutToAppear(): void {
+    BillDb.backfillArchive();
     this.reload();
   }
 
@@ -93,7 +94,7 @@ export struct BillView {
         return;
       }
       this.toast = '已保存到下载目录，正在打开分享…';
-      BillPdf.shareFile(uri, this.ctx());
+      BillPdf.shareFile(uri, fileName, this.ctx());
       this.reload();
     }).catch((err: BusinessError) => {
       this.toast = '保存失败，可到文件管理里找下载目录';
@@ -133,6 +134,7 @@ export struct BillView {
         .fontSize(FONT_BIG - 4)
         .fontColor(COL_TEXT)
         .fontWeight(FontWeight.Medium)
+        .padding({ left: 10 })
 
       Text('删')
         .fontSize(FONT_SUB)

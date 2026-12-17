@@ -63,6 +63,11 @@ export struct BillEdit {
     for (let i = 0; i < this.rows(); i++) {
       this.recalc(i);
     }
+    // 新建单据：把店铺的默认备注条款带进来，单据里还能再改
+    if (b.id === 0 && b.remark.length === 0 && this.shop.remark.length > 0) {
+      b.remark = this.shop.remark;
+      this.bill = b;
+    }
   }
 
   private static clone(b: Bill): Bill {
@@ -174,23 +179,27 @@ export struct BillEdit {
     return t;
   }
 
-  private setRowText(arr: string[], i: number, v: string): void {
-    const next: string[] = arr.slice();
-    next[i] = v;
-    if (arr === this.nameT) {
-      this.nameT = next;
-    } else if (arr === this.codeT) {
-      this.codeT = next;
-    } else if (arr === this.specT) {
-      this.specT = next;
-    } else if (arr === this.unitT) {
-      this.unitT = next;
-    } else if (arr === this.qtyT) {
-      this.qtyT = next;
-    } else if (arr === this.priceT) {
-      this.priceT = next;
+  /** 按字段名写回明细列：状态数组取出的是代理对象，不能用引用相等来判断是哪一列 */
+  private setRowText(field: string, i: number, v: string): void {
+    const put = (arr: string[]): string[] => {
+      const n: string[] = arr.slice();
+      n[i] = v;
+      return n;
+    };
+    if (field === 'name') {
+      this.nameT = put(this.nameT);
+    } else if (field === 'code') {
+      this.codeT = put(this.codeT);
+    } else if (field === 'spec') {
+      this.specT = put(this.specT);
+    } else if (field === 'unit') {
+      this.unitT = put(this.unitT);
+    } else if (field === 'qty') {
+      this.qtyT = put(this.qtyT);
+    } else if (field === 'price') {
+      this.priceT = put(this.priceT);
     } else {
-      this.noteT = next;
+      this.noteT = put(this.noteT);
     }
   }
 
@@ -315,25 +324,12 @@ export struct BillEdit {
       this.toast = '先填一行商品和价格';
       return;
     }
-    if (b.buyer.trim().length === 0) {
-      this.toast = '先填购买单位';
-      return;
-    }
     const id: number = BillDb.saveBill(b);
     if (id <= 0) {
       this.toast = '保存失败，数据库还没准备好';
       return;
     }
     b.id = id;
-    // 档案：客户记电话地址，商品记编号单位单价备注
-    BillDb.touchCustomer({ name: b.buyer, phone: b.buyerPhone, addr: b.buyerAddr, used: 0, lastTs: 0 });
-    for (let i = 0; i < b.items.length; i++) {
-      const it: BillItem = b.items[i];
-      BillDb.touchProduct({
-        name: it.name, spec: it.spec, code: it.code, unit: it.unit,
-        priceCents: it.priceCents, note: it.note, used: 0, lastTs: 0
-      });
-    }
     BillDb.saveShop(this.shop);
     this.onSaved(b, this.src.id === 0);
   }
@@ -348,14 +344,6 @@ export struct BillEdit {
     const id: number = BillDb.saveBill(b);
     if (id > 0) {
       b.id = id;
-      BillDb.touchCustomer({ name: b.buyer, phone: b.buyerPhone, addr: b.buyerAddr, used: 0, lastTs: 0 });
-      for (let i = 0; i < b.items.length; i++) {
-        const it: BillItem = b.items[i];
-        BillDb.touchProduct({
-          name: it.name, spec: it.spec, code: it.code, unit: it.unit,
-          priceCents: it.priceCents, note: it.note, used: 0, lastTs: 0
-        });
-      }
       BillDb.saveShop(this.shop);
     }
     this.onExport(b);
@@ -429,7 +417,7 @@ export struct BillEdit {
           .borderRadius(8)
           .border({ width: 1, color: COL_LINE })
           .onChange((v: string) => {
-            this.setRowText(this.nameT, i, v);
+            this.setRowText('name', i, v);
             this.queryProducts(v, i);
           })
         Text(this.amountC[i] > 0 ? fmtMoneyGroup(this.amountC[i]) : '0.00')
@@ -483,13 +471,13 @@ export struct BillEdit {
           .fontSize(FONT_SUB + 1).height(36).layoutWeight(1)
           .backgroundColor('#F7F8FA').borderRadius(8).border({ width: 1, color: COL_LINE })
           .onChange((v: string) => {
-            this.setRowText(this.codeT, i, v);
+            this.setRowText('code', i, v);
           })
         TextInput({ text: this.specT[i], placeholder: '规格/型号' })
           .fontSize(FONT_SUB + 1).height(36).layoutWeight(1)
           .backgroundColor('#F7F8FA').borderRadius(8).border({ width: 1, color: COL_LINE })
           .onChange((v: string) => {
-            this.setRowText(this.specT, i, v);
+            this.setRowText('spec', i, v);
           })
       }
       .width('100%')
@@ -499,20 +487,20 @@ export struct BillEdit {
           .fontSize(FONT_SUB + 1).height(36).width(64)
           .backgroundColor('#F7F8FA').borderRadius(8).border({ width: 1, color: COL_LINE })
           .onChange((v: string) => {
-            this.setRowText(this.unitT, i, v);
+            this.setRowText('unit', i, v);
           })
         TextInput({ text: this.qtyT[i], placeholder: '数量' })
           .fontSize(FONT_SUB + 1).height(36).layoutWeight(1).type(InputType.NUMBER_DECIMAL)
           .backgroundColor('#F7F8FA').borderRadius(8).border({ width: 1, color: COL_LINE })
           .onChange((v: string) => {
-            this.setRowText(this.qtyT, i, v);
+            this.setRowText('qty', i, v);
             this.recalc(i);
           })
         TextInput({ text: this.priceT[i], placeholder: '单价' })
           .fontSize(FONT_SUB + 1).height(36).layoutWeight(1).type(InputType.NUMBER_DECIMAL)
           .backgroundColor('#F7F8FA').borderRadius(8).border({ width: 1, color: COL_LINE })
           .onChange((v: string) => {
-            this.setRowText(this.priceT, i, v);
+            this.setRowText('price', i, v);
             this.recalc(i);
           })
       }
@@ -522,7 +510,7 @@ export struct BillEdit {
         .fontSize(FONT_SUB + 1).height(36).width('100%')
         .backgroundColor('#F7F8FA').borderRadius(8).border({ width: 1, color: COL_LINE })
         .onChange((v: string) => {
-          this.setRowText(this.noteT, i, v);
+          this.setRowText('note', i, v);
         })
     }
     .width('100%')
@@ -592,6 +580,7 @@ export struct BillEdit {
           .fontSize(FONT_BODY).fontColor(COL_TEXT).fontWeight(FontWeight.Medium)
           .layoutWeight(1).textAlign(TextAlign.Center)
         Text('保存').fontSize(FONT_BODY).fontColor(COL_ACCENT).fontWeight(FontWeight.Medium)
+          .padding({ left: 18, right: 2, top: 8, bottom: 8 })
           .onClick(() => {
             this.doSave();
           })

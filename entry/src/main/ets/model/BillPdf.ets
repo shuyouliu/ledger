@@ -1,4 +1,5 @@
 import { pdfService } from '@kit.PDFKit';
+import { systemShare } from '@kit.ShareKit';
 import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
 import { common, Want } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -31,6 +32,9 @@ export interface PdfOutcome {
 
 export class BillPdf {
   private static bgPath: string = '';
+  /** 本次运行选定的中文字体路径，选定后不再重复探测 */
+  private static fontCache: string = '';
+  static readonly FONT_NAME: string = 'HarmonyOS Sans SC';
 
   /** 底板图从 rawfile 拷进沙箱，PDF 只能引用真实文件路径 */
   private static ensureBg(ctx: common.UIAbilityContext): string {
@@ -118,12 +122,41 @@ export class BillPdf {
   private static put(page: pdfService.PdfPage, text: string, x: number, topY: number,
     size: number, bold: boolean, align: number): void {
     // align: 0 左对齐 1 居中 2 右对齐（x 为该列的起止边界）
+    // 不指定 fontInfo 时 PDF 里不落任何文字，必须以系统字体显式给出字体文件
     const style: pdfService.TextStyle = new pdfService.TextStyle();
+    const fi: pdfService.FontInfo = new pdfService.FontInfo();
+    fi.fontPath = BillPdf.fontPath();
+    fi.fontName = BillPdf.FONT_NAME;
+    style.fontInfo = fi;
     style.textSize = size;
     style.textColor = 0x000000;
     style.isBold = bold;
     const y: number = PAGE_H - topY - size;
     page.addTextObject(text, x, y, style);
+  }
+
+  /** 中文字体：优先鸿蒙正黑，取不到则退回思源黑体 */
+  private static fontPath(): string {
+    if (BillPdf.fontCache.length > 0) {
+      return BillPdf.fontCache;
+    }
+    const cands: string[] = [
+      '/system/fonts/HarmonyOS_Sans_SC.ttf',
+      '/system/fonts/NotoSansCJK-Regular.ttc',
+      '/system/fonts/HarmonyOS_Sans.ttf'
+    ];
+    let picked: string = cands[0];
+    try {
+      for (let i = 0; i < cands.length; i++) {
+        if (fileIo.accessSync(cands[i])) {
+          picked = cands[i];
+          break;
+        }
+      }
+    } catch (err) {
+    }
+    BillPdf.fontCache = picked;
+    return picked;
   }
 
   /** 单行：左对齐 */
@@ -152,8 +185,9 @@ export class BillPdf {
     page.addImageObject(bg, 0, 0, PAGE_W, PAGE_H);
 
     // ---- 抬头 ----
-    const shopName: string = b.shopName.length > 0 ? b.shopName : '（未填写公司名称）';
-    BillPdf.putC(page, BillPdf.clip(shopName, 17, PAGE_R - PAGE_L), (PAGE_L + PAGE_R) / 2, 38, 17, true);
+    if (b.shopName.length > 0) {
+      BillPdf.putC(page, BillPdf.clip(b.shopName, 17, PAGE_R - PAGE_L), (PAGE_L + PAGE_R) / 2, 38, 17, true);
+    }
     if (b.shopPhone.length > 0) {
       BillPdf.putC(page, '联系电话：' + b.shopPhone, (PAGE_L + PAGE_R) / 2, 66, 9, false);
     }
@@ -213,7 +247,7 @@ export class BillPdf {
       if (it.spec.length > 0) {
         nm = nm + ' ' + it.spec;
       }
-      BillPdf.putL(page, BillPdf.clip(nm, 8, 122), COLS[2] + 4, topY, 8, false);
+      BillPdf.putL(page, BillPdf.clip(nm, 8, 122), COLS[2] + 8, topY, 8, false);
       BillPdf.putC(page, it.unit, (COLS[3] + COLS[4]) / 2, topY, 8, false);
       BillPdf.putR(page, fmtQty(it.qty), COLS[5] - 4, topY, 8, false);
       BillPdf.putR(page, fmtMoneyGroup(it.priceCents), COLS[6] - 4, topY, 8, false);
@@ -327,7 +361,26 @@ export class BillPdf {
   }
 
   /** 拉起系统分享面板，选微信就能发出去 */
-  static shareFile(uri: string, ctx: common.UIAbilityContext): void {
+  static shareFile(uri: string, fileName: string, ctx: common.UIAbilityContext): void {
+    // 用 Share Kit 的分享面板：微信、文件管理、邮件都在里面，比裸 want 可靠
+    try {
+      const rec: systemShare.SharedRecord = {
+        utd: 'general.pdf',
+        uri: uri,
+        title: fileName
+      };
+      const data: systemShare.SharedData = new systemShare.SharedData(rec);
+      const controller: systemShare.ShareController = new systemShare.ShareController(data);
+      controller.show(ctx, {
+        previewMode: systemShare.SharePreviewMode.DEFAULT,
+        selectionMode: systemShare.SelectionMode.SINGLE
+      }).catch((err: BusinessError) => {
+        hilog.error(0x0000, 'BillPdf', 'share panel failed code=%{public}d', err.code);
+      });
+      return;
+    } catch (err) {
+      hilog.error(0x0000, 'BillPdf', 'share kit exception, fallback to want');
+    }
     const want: Want = {
       action: 'ohos.want.action.sendData',
       type: 'application/pdf',
