@@ -39,6 +39,11 @@ export class Db {
     return Db.store !== null;
   }
 
+  /** 给开单模块用：直接拿底层库句柄，空表示库还没就绪 */
+  static raw(): relationalStore.RdbStore | null {
+    return Db.store;
+  }
+
   static hasFailed(): boolean {
     return Db.failed;
   }
@@ -90,6 +95,36 @@ export class Db {
       'password TEXT NOT NULL DEFAULT \'\', note TEXT NOT NULL DEFAULT \'\', ' +
       'sold INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0, ' +
       'logs TEXT NOT NULL DEFAULT \'[]\', PRIMARY KEY (book_id, id))');
+    // 开单：单据与明细不挂在某本账目下，全局一份（同一商户的报价单/销售单）
+    st.executeSync('CREATE TABLE IF NOT EXISTS bills (' +
+      'id INTEGER PRIMARY KEY AUTOINCREMENT, no TEXT NOT NULL DEFAULT \'\', ' +
+      'title TEXT NOT NULL DEFAULT \'销售单\', date INTEGER NOT NULL DEFAULT 0, ' +
+      'shop_name TEXT NOT NULL DEFAULT \'\', shop_phone TEXT NOT NULL DEFAULT \'\', ' +
+      'shop_addr TEXT NOT NULL DEFAULT \'\', manager TEXT NOT NULL DEFAULT \'\', ' +
+      'manager_tel TEXT NOT NULL DEFAULT \'\', salesman TEXT NOT NULL DEFAULT \'\', ' +
+      'buyer TEXT NOT NULL DEFAULT \'\', buyer_phone TEXT NOT NULL DEFAULT \'\', ' +
+      'buyer_addr TEXT NOT NULL DEFAULT \'\', receiver TEXT NOT NULL DEFAULT \'\', ' +
+      'total INTEGER NOT NULL DEFAULT 0, deposit INTEGER NOT NULL DEFAULT 0, ' +
+      'received INTEGER NOT NULL DEFAULT 0, prev_debt INTEGER NOT NULL DEFAULT 0, ' +
+      'pay_state TEXT NOT NULL DEFAULT \'货款已付清\', remark TEXT NOT NULL DEFAULT \'\', ' +
+      'created INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL DEFAULT 0)');
+    st.executeSync('CREATE TABLE IF NOT EXISTS bill_items (' +
+      'bill_id INTEGER NOT NULL, seq INTEGER NOT NULL DEFAULT 1, ' +
+      'code TEXT NOT NULL DEFAULT \'\', name TEXT NOT NULL DEFAULT \'\', ' +
+      'spec TEXT NOT NULL DEFAULT \'\', unit TEXT NOT NULL DEFAULT \'\', ' +
+      'qty REAL NOT NULL DEFAULT 0, price INTEGER NOT NULL DEFAULT 0, ' +
+      'amount INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT \'\', ' +
+      'PRIMARY KEY (bill_id, seq))');
+    // 客户档案与商品档案：开单时按名字提示，选中即带出上次的内容
+    st.executeSync('CREATE TABLE IF NOT EXISTS customers (' +
+      'name TEXT PRIMARY KEY, phone TEXT NOT NULL DEFAULT \'\', addr TEXT NOT NULL DEFAULT \'\', ' +
+      'used INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL DEFAULT 0)');
+    st.executeSync('CREATE TABLE IF NOT EXISTS products (' +
+      'name TEXT NOT NULL, spec TEXT NOT NULL DEFAULT \'\', code TEXT NOT NULL DEFAULT \'\', ' +
+      'unit TEXT NOT NULL DEFAULT \'\', price INTEGER NOT NULL DEFAULT 0, ' +
+      'note TEXT NOT NULL DEFAULT \'\', used INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL DEFAULT 0, ' +
+      'PRIMARY KEY (name, spec))');
+    st.executeSync('CREATE INDEX IF NOT EXISTS idx_bills_date ON bills (date)');
   }
 
   // ---------- 元信息 ----------

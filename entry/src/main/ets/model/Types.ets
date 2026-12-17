@@ -67,6 +67,8 @@ export interface BooksFile {
   version: number;
   currentId: string;
   books: Book[];
+  /** 单据与客户/商品档案；老备份没有这一段 */
+  bills?: Object;
 }
 
 /** 某个分类的汇总 */

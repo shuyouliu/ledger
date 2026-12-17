@@ -4,6 +4,7 @@ import { HomeView } from '../view/HomeView';
 import { StatsView } from '../view/StatsView';
 import { MaintainView } from '../view/MaintainView';
 import { AccountView } from '../view/AccountView';
+import { BillView } from '../view/BillView';
 import { EditSheet } from '../view/EditSheet';
 import { CategorySheet } from '../view/CategorySheet';
 import {
@@ -148,6 +149,11 @@ struct Index {
             AccountView({ dataTick: this.dataTick })
           }
           .tabBar(this.TabBarItem('账号', 3))
+
+          TabContent() {
+            BillView({})
+          }
+          .tabBar(this.TabBarItem('开单', 4))
         }
         .barHeight(50)
         .onChange((i: number) => {

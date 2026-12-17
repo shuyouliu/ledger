@@ -8,6 +8,8 @@ import {
 } from './Types';
 import { memberBalance, poolBalance } from './Stats';
 import { Db, DbSnapshot } from './Db';
+import { BillDb } from './BillDb';
+import { BillArchive } from './BillTypes';
 
 /** 归档结果 */
 export interface ArchiveResult {
@@ -1257,6 +1259,7 @@ export class Store {
   /**
    * 清空全部内容：所有账目、合伙人、分类、流水和账号文件夹一并抹掉，
    * 只保留一本空账目。用于换机、送修前把本机上的敏感数据删干净。
+   * 单据（客户名、电话）也一起清掉。
    * 注意：save() 会先把旧主文件轮转成 .bak，所以写完必须再删掉备份，
    * 否则被删的数据还留在 books.bak.json 里。
    */
@@ -1271,7 +1274,25 @@ export class Store {
     Store.curId = blank.id;
     Store.syncCurrent();
     Store.save();
+    if (Db.isReady()) {
+      BillDb.clearAll();
+    }
     Store.wipeResidue();
+  }
+
+  /** 备份文件里的单据段整段恢复；格式不对就原样保留本机数据 */
+  private static restoreBills(raw: Object | undefined): void {
+    if (raw === undefined || raw === null || !Db.isReady()) {
+      return;
+    }
+    try {
+      const arc: BillArchive = raw as BillArchive;
+      if (Array.isArray(arc.bills)) {
+        BillDb.restore(arc);
+      }
+    } catch (err) {
+      // 单据段损坏不影响账目恢复
+    }
   }
 
   /**
@@ -1308,7 +1329,17 @@ export class Store {
       currentId: Store.curId,
       books: Store.books
     };
-    return JSON.stringify(payload);
+    // 单据不在账目里，单独挂在备份文件的 bills 段；老备份没有这一段也能读
+    const text: string = JSON.stringify(payload);
+    if (!Db.isReady()) {
+      return text;
+    }
+    try {
+      const billsJson: string = JSON.stringify(BillDb.snapshot());
+      return text.substring(0, text.length - 1) + ',"bills":' + billsJson + '}';
+    } catch (err) {
+      return text;
+    }
   }
 
   /**
@@ -1345,6 +1376,8 @@ export class Store {
         Store.curId = cur;
         Store.syncCurrent();
         Store.save();
+        // 单据段：备份里有就整段换成备份的，没有就保留本机现有单据
+        Store.restoreBills(maybe.bills);
         return true;
       }
       // 旧版单账本备份
