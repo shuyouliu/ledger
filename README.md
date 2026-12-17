@@ -140,3 +140,8 @@ Release 模式构建（命令行需先设置 `DEVECO_SDK_HOME`、`JAVA_HOME`、`
 - 没有预算、没有云同步、没有多设备实时协作
 - 开单的客户和商品是本地记忆的，没有独立的客户档案库
 - 列表没有分页，账目到几万条时首屏会变慢（个人记账一般到不了）
+
+## 同一作者的其他开源项目
+
+- **[AsanInfo 阿三信息](https://gitee.com/shuyouliu/aiinfo)** — 482 KB 的 Windows 悬浮便签，纯 Win32 + Direct2D 自绘。查原型地址、抄 JVM 参数、找数据库账号，眼睛扫一下就行，带账号台账和截屏
+- **[asanShell](https://gitee.com/shuyouliu/asanshell)** — 0.9 MB 的 Windows 开源 SSH 终端，C++17 / Qt6 自己画字符网格。中文双宽对齐、输入法不乱跳、滚轮方向按场景分开处理
