@@ -1,5 +1,6 @@
 import { Store, ArchiveResult } from '../model/Store';
 import { BookInfo, Entry, MemberInfo, ViewScope } from '../model/Types';
+import { BillTpls } from '../model/BillTpl';
 import { capitalOf, memberBalance } from '../model/Stats';
 import { fmtPlain } from '../model/Fmt';
 import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
@@ -45,9 +46,54 @@ export struct MaintainView {
   @State bookRenameText: string = '';
   /** 待二次确认删除的账目 id（有数据的账目删两次才生效） */
   @State pendingRemove: string = '';
+  /** 当前单据版式模板名，导入后就地显示 */
+  @State tplName: string = '';
 
   aboutToAppear(): void {
     this.refreshBooks();
+    this.refreshTpl();
+  }
+
+  private refreshTpl(): void {
+    try {
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      this.tplName = BillTpls.current(ctx).name;
+    } catch (err) {
+      this.tplName = '241×140 二联纸';
+    }
+  }
+
+  /** 选一个模板 JSON 导入，失败保留原版式 */
+  private importTpl(): void {
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    const documentPicker = new picker.DocumentViewPicker(ctx);
+    const opts = new picker.DocumentSelectOptions();
+    opts.selectMode = picker.DocumentSelectMode.FILE;
+    opts.maxSelectNumber = 1;
+    opts.fileSuffixFilters = ['单据模板|.json'];
+    documentPicker.select(opts).then((uris: string[]) => {
+      if (uris.length === 0) {
+        return;
+      }
+      const r: string = BillTpls.importFrom(ctx, uris[0]);
+      if (r.startsWith('OK:')) {
+        this.tplName = r.substring(3);
+        this.toast = '版式已换成「' + this.tplName + '」，导一张单看看效果';
+      } else {
+        const seg: string[] = uris[0].split('/');
+        const fn: string = seg[seg.length - 1];
+        this.toast = '模板没导入（' + fn + '）：' + r.substring(4);
+      }
+    }).catch((err: BusinessError) => {
+      this.toast = '导入已取消';
+    });
+  }
+
+  private resetTpl(): void {
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    BillTpls.reset(ctx);
+    this.refreshTpl();
+    this.toast = '已恢复出厂版式：' + this.tplName;
   }
 
   private refreshBooks(): void {
@@ -383,6 +429,33 @@ export struct MaintainView {
     .onClick(action)
   }
 
+  /** 版式行：直接读 @State，导入后马上能看到新名字 */
+  @Builder
+  TplRow() {
+    Row() {
+      Column() {
+        Text('导入模板文件')
+          .fontSize(FONT_BODY)
+          .fontColor(COL_TEXT)
+        Text('当前：' + this.tplName)
+          .fontSize(FONT_SUB)
+          .fontColor(COL_SUB)
+          .margin({ top: 3 })
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+      Text('›')
+        .fontSize(18)
+        .fontColor(COL_SUB)
+    }
+    .width('100%')
+    .padding({ left: 14, right: 14, top: 14, bottom: 14 })
+    .backgroundColor(COL_CARD)
+    .borderRadius(RADIUS)
+    .margin({ bottom: 10 })
+    .onClick(() => this.importTpl())
+  }
+
   @Builder
   BookLine(b: BookInfo) {
     Column() {
@@ -681,6 +754,13 @@ export struct MaintainView {
           this.SectionTitle('归档旧流水')
           this.ActionRow('归档 6 个月前的流水', '旧流水搬进独立账目，当前账目只留近 6 个月；账号全部保留', () => {
             this.confirmArchive();
+          }, false)
+
+          // ---- 单据版式：换模板不用重新上架 ----
+          this.SectionTitle('单据版式')
+          this.TplRow()
+          this.ActionRow('恢复出厂版式', '回到 241×140 二联纸，模板文件会被清掉', () => {
+            this.resetTpl();
           }, false)
 
           // ---- 备份与恢复：只保留这一套 ----
