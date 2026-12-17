@@ -1,0 +1,3 @@
+﻿12-16 20:07:09.789  4506  4506 I A00000/com.shuyouliu.ledger/LedgerDb: open ok, version=0
+12-16 20:07:09.789  4506  4506 I A00000/com.shuyouliu.ledger/LedgerDb: db ready, migrated=0, books=2
+12-16 20:07:09.791  4506  4506 I A00000/com.shuyouliu.ledger/LedgerDb: migrate ok, books=2

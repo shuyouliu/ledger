@@ -87,7 +87,7 @@ export class BillDb {
       const rs: relationalStore.ResultSet = st.querySqlSync(
         'SELECT id, no, title, date, shop_name, shop_phone, shop_addr, manager, manager_tel, salesman, ' +
         'buyer, buyer_phone, buyer_addr, receiver, total, deposit, received, prev_debt, pay_state, ' +
-        'remark, created, updated FROM bills WHERE id = ?', [id]);
+        'remark, hdr_note, bank_card, account_name, created, updated FROM bills WHERE id = ?', [id]);
       if (!rs.goToNextRow()) {
         rs.close();
         return null;
@@ -107,6 +107,9 @@ export class BillDb {
         buyerPhone: rs.getString(rs.getColumnIndex('buyer_phone')),
         buyerAddr: rs.getString(rs.getColumnIndex('buyer_addr')),
         receiver: rs.getString(rs.getColumnIndex('receiver')),
+        hdrNote: rs.getString(rs.getColumnIndex('hdr_note')),
+        bankCard: rs.getString(rs.getColumnIndex('bank_card')),
+        accountName: rs.getString(rs.getColumnIndex('account_name')),
         items: [],
         totalCents: rs.getLong(rs.getColumnIndex('total')),
         depositCents: rs.getLong(rs.getColumnIndex('deposit')),
@@ -178,12 +181,13 @@ export class BillDb {
         const args: (string | number)[] = [
           b.no, b.title, b.date, b.shopName, b.shopPhone, b.shopAddr, b.manager, b.managerTel, b.salesman,
           b.buyer, b.buyerPhone, b.buyerAddr, b.receiver, b.totalCents, b.depositCents, b.receivedCents,
-          b.prevDebtCents, b.payState, b.remark, now
+          b.prevDebtCents, b.payState, b.remark, b.hdrNote, b.bankCard, b.accountName, now
         ];
         if (id > 0) {
           st.executeSync('UPDATE bills SET no=?, title=?, date=?, shop_name=?, shop_phone=?, shop_addr=?, ' +
             'manager=?, manager_tel=?, salesman=?, buyer=?, buyer_phone=?, buyer_addr=?, receiver=?, ' +
-            'total=?, deposit=?, received=?, prev_debt=?, pay_state=?, remark=?, updated=? WHERE id=?',
+            'total=?, deposit=?, received=?, prev_debt=?, pay_state=?, remark=?, hdr_note=?, bank_card=?, ' +
+            'account_name=?, updated=? WHERE id=?',
             args.concat([id]));
         } else {
           // 不依赖 last_insert_rowid（事务连接与查询连接可能不是同一条），先取下一个 id 再显式插入
@@ -206,7 +210,8 @@ export class BillDb {
           ins.push(now);
           st.executeSync('INSERT INTO bills (id, no, title, date, shop_name, shop_phone, shop_addr, manager, ' +
             'manager_tel, salesman, buyer, buyer_phone, buyer_addr, receiver, total, deposit, received, ' +
-            'prev_debt, pay_state, remark, updated, created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            'prev_debt, pay_state, remark, hdr_note, bank_card, account_name, updated, created) ' +
+            'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
             ins);
         }
         if (id <= 0) {
@@ -444,6 +449,10 @@ export class BillDb {
           s.salesman = v;
         } else if (k === 'shop.remark') {
           s.remark = v;
+        } else if (k === 'shop.bankCard') {
+          s.bankCard = v;
+        } else if (k === 'shop.accountName') {
+          s.accountName = v;
         }
       }
       rs.close();
@@ -465,6 +474,8 @@ export class BillDb {
       st.executeSync('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', ['shop.managerTel', s.managerTel]);
       st.executeSync('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', ['shop.salesman', s.salesman]);
       st.executeSync('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', ['shop.remark', s.remark]);
+      st.executeSync('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', ['shop.bankCard', s.bankCard]);
+      st.executeSync('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', ['shop.accountName', s.accountName]);
     } catch (err) {
     }
   }

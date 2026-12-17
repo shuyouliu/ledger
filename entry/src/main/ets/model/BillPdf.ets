@@ -8,21 +8,28 @@ import { Bill, BillItem } from './BillTypes';
 import { cnyUpper, fmtIsoDate, fmtQty, fmtMoneyGroup } from './BillFmt';
 
 /**
- * 单据 PDF：A4 竖版 595x842 点。
- * 表格线来自打包的底板图 bill_a4.png（300dpi），文字全部是 PDF 矢量字，放大不糊、可搜索。
- * 坐标与 tu/gen_bill_bg.py 里的常量一一对应，改一处必须同时改另一处。
+ * 单据 PDF：A4 横版 842x595 点，版式对齐纸质销售单（标题只打商行名，表格外框里带合计行与结算行）。
+ * 表格线来自打包的底板图 bill_a4.png（300dpi 3510x2480），文字全部是 PDF 矢量字。
+ * 坐标与 tu/gen_bill_bg_land.py 里的常量一一对应，改一处必须同时改另一处。
  */
-const PAGE_W: number = 595;
-const PAGE_H: number = 842;
+const PAGE_W: number = 842;
+const PAGE_H: number = 595;
 const PAGE_L: number = 40;
-const PAGE_R: number = 555;
-const HEAD_TOP: number = 226;
-const ROW_TOP: number = 248;
-const ROW_H: number = 28;
-const ROWS_PER_PAGE: number = 12;
-const TABLE_BOTTOM: number = 584;
-const NOTE_TOP: number = 672;
-const COLS: number[] = [40, 70, 135, 265, 300, 340, 400, 460, 555];
+const PAGE_R: number = 802;
+const TITLE_Y: number = 26;
+const INFO_Y: number = 58;
+const INFO_DY: number = 16;
+const HEAD_TOP: number = 108;
+const HEAD_H: number = 23;
+const ROW_TOP: number = 131;
+const ROW_H: number = 23;
+const ROWS_PER_PAGE: number = 4;
+const SUM_TOP: number = 223;
+const SET_TOP: number = 246;
+const TABLE_BOTTOM: number = 269;
+const NOTE_TOP: number = 281;
+const COLS: number[] = [40, 74, 165, 325, 371, 421, 490, 574, 802];
+const SEG: number[] = [40, 150, 330, 470, 655, 802];
 
 export interface PdfOutcome {
   ok: boolean;
@@ -41,9 +48,10 @@ export class BillPdf {
     if (BillPdf.bgPath.length > 0 && fileIo.accessSync(BillPdf.bgPath)) {
       return BillPdf.bgPath;
     }
-    const dst: string = ctx.filesDir + '/bill_a4.png';
+    // 文件名带 l（landscape）：老版本沙箱里留过竖版同名文件，换个名字才不会被旧缓存顶掉
+    const dst: string = ctx.filesDir + '/bill_a4_l.png';
     if (!fileIo.accessSync(dst)) {
-      const data: Uint8Array = ctx.resourceManager.getRawFileContentSync('bill_a4.png');
+      const data: Uint8Array = ctx.resourceManager.getRawFileContentSync('bill_a4_l.png');
       const f = fileIo.openSync(dst,
         fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
       try {
@@ -179,57 +187,63 @@ export class BillPdf {
     BillPdf.put(page, text, right - w, topY, size, bold, 2);
   }
 
-  /** 画一整页（表头、表体当前页的行、合计、结算、备注、页脚） */
+  /** 明细数量合计，打在合计行的数量格 */
+  private static sumQty(b: Bill): number {
+    let q: number = 0;
+    for (let i = 0; i < b.items.length; i++) {
+      q += b.items[i].qty;
+    }
+    return q;
+  }
+
+  /** 画一整页：三栏抬头、表头、当前页明细；末页再画合计、结算、备注与页脚 */
   private static drawPage(page: pdfService.PdfPage, bg: string, b: Bill,
     fromRow: number, rowCount: number, pageIndex: number, pageTotal: number): void {
     page.addImageObject(bg, 0, 0, PAGE_W, PAGE_H);
+    const mid: number = (PAGE_L + PAGE_R) / 2;
 
-    // ---- 抬头 ----
+    // ---- 标题：只打商行名，单据类型放在右上「备注」那一格 ----
     if (b.shopName.length > 0) {
-      BillPdf.putC(page, BillPdf.clip(b.shopName, 17, PAGE_R - PAGE_L), (PAGE_L + PAGE_R) / 2, 38, 17, true);
+      BillPdf.putC(page, BillPdf.clip(b.shopName, 20, PAGE_R - PAGE_L), mid, TITLE_Y, 20, true);
     }
-    if (b.shopPhone.length > 0) {
-      BillPdf.putC(page, '联系电话：' + b.shopPhone, (PAGE_L + PAGE_R) / 2, 66, 9, false);
-    }
-    BillPdf.putC(page, b.title, (PAGE_L + PAGE_R) / 2, 96, 19, true);
 
-    // ---- 单据信息 ----
-    BillPdf.putL(page, '单据编号：' + b.no, PAGE_L, 138, 9, false);
-    BillPdf.putR(page, '单据日期：' + fmtIsoDate(b.date), PAGE_R, 138, 9, false);
+    // ---- 三栏抬头：左 日期/单位/手机，中 电话/地址/经理，右 编号/开单人/备注 ----
+    const c1: number = PAGE_L;
+    const c2: number = 300;
+    const c3: number = 560;
+    const y1: number = INFO_Y;
+    const y2: number = INFO_Y + INFO_DY;
+    const y3: number = INFO_Y + INFO_DY * 2;
 
-    let line2: string = '';
-    if (b.salesman.length > 0) {
-      line2 += '开单人：' + b.salesman;
-    }
-    if (b.manager.length > 0) {
-      line2 += (line2.length > 0 ? '     ' : '') + '业务经理：' + b.manager;
-    }
+    BillPdf.putL(page, '单据日期：', c1, y1, 9, false);
+    BillPdf.putL(page, fmtIsoDate(b.date), c1 + 50, y1, 9, false);
+    BillPdf.putL(page, '购买单位：', c1, y2, 9, false);
+    BillPdf.putL(page, BillPdf.clip(b.buyer, 9, 150), c1 + 50, y2, 9, false);
+    BillPdf.putL(page, '购方手机：', c1, y3, 9, false);
+    BillPdf.putL(page, b.buyerPhone, c1 + 50, y3, 9, false);
+
+    BillPdf.putL(page, '联系电话：', c2, y1, 9, false);
+    BillPdf.putL(page, b.shopPhone, c2 + 50, y1, 9, false);
+    BillPdf.putL(page, '购买地址：', c2, y2, 9, false);
+    BillPdf.putL(page, BillPdf.clip(b.buyerAddr, 9, 180), c2 + 50, y2, 9, false);
+    BillPdf.putL(page, '业务经理：', c2, y3, 9, false);
+    let mgr: string = b.manager;
     if (b.managerTel.length > 0) {
-      line2 += '（' + b.managerTel + '）';
+      mgr = mgr + ' ' + b.managerTel;
     }
-    if (line2.length > 0) {
-      BillPdf.putL(page, line2, PAGE_L, 156, 9, false);
-    }
+    BillPdf.putL(page, BillPdf.clip(mgr, 9, 180), c2 + 50, y3, 9, false);
 
-    // ---- 客户 ----
-    let cust: string = '购买单位：' + (b.buyer.length > 0 ? b.buyer : '');
-    if (b.buyerPhone.length > 0) {
-      cust += '      购方手机：' + b.buyerPhone;
-    }
-    BillPdf.putL(page, BillPdf.clip(cust, 9, 300), PAGE_L, 180, 9, false);
-    if (b.receiver.length > 0) {
-      BillPdf.putR(page, '收货人：' + b.receiver, PAGE_R, 180, 9, false);
-    }
-    if (b.buyerAddr.length > 0) {
-      BillPdf.putL(page, '购买地址：' + BillPdf.clip(b.buyerAddr, 9, 480), PAGE_L, 198, 9, false);
-    }
+    BillPdf.putL(page, '单据编号：', c3, y1, 9, false);
+    BillPdf.putL(page, b.no, c3 + 50, y1, 9, false);
+    BillPdf.putL(page, '开 单 人：', c3, y2, 9, false);
+    BillPdf.putL(page, b.salesman, c3 + 50, y2, 9, false);
+    BillPdf.putL(page, '备    注：', c3, y3, 9, false);
+    BillPdf.putL(page, BillPdf.clip(b.hdrNote, 9, 170), c3 + 50, y3, 9, false);
 
     // ---- 表头 ----
-    const headY: number = HEAD_TOP + 7;
-    const heads: string[] = ['行号', '商品编号', '商品名称', '单位', '数量', '单价', '金额', '备注'];
+    const heads: string[] = ['行号', '商品编号', '商品名称', '单位', '数量', '单价', '金额', '单据备注'];
     for (let c = 0; c < heads.length; c++) {
-      const cx: number = (COLS[c] + COLS[c + 1]) / 2;
-      BillPdf.putC(page, heads[c], cx, headY, 8, true);
+      BillPdf.putC(page, heads[c], (COLS[c] + COLS[c + 1]) / 2, HEAD_TOP + 4, 9, true);
     }
 
     // ---- 明细行 ----
@@ -239,55 +253,78 @@ export class BillPdf {
         break;
       }
       const it: BillItem = b.items[idx];
-      const topY: number = ROW_TOP + ROW_H * r + 8;
-      BillPdf.putC(page, (idx + 1).toString(), (COLS[0] + COLS[1]) / 2, topY, 8, false);
-      BillPdf.putC(page, BillPdf.clip(it.code, 8, 58), (COLS[1] + COLS[2]) / 2, topY, 8, false);
-      // 商品名称：有规格时用「名称 规格」一行显示，超宽截断
+      const ty: number = ROW_TOP + ROW_H * r + 4;
+      BillPdf.putC(page, (idx + 1).toString(), (COLS[0] + COLS[1]) / 2, ty, 8.5, false);
+      BillPdf.putC(page, BillPdf.clip(it.code, 8.5, 82), (COLS[1] + COLS[2]) / 2, ty, 8.5, false);
       let nm: string = it.name;
       if (it.spec.length > 0) {
         nm = nm + ' ' + it.spec;
       }
-      BillPdf.putL(page, BillPdf.clip(nm, 8, 122), COLS[2] + 8, topY, 8, false);
-      BillPdf.putC(page, it.unit, (COLS[3] + COLS[4]) / 2, topY, 8, false);
-      BillPdf.putR(page, fmtQty(it.qty), COLS[5] - 4, topY, 8, false);
-      BillPdf.putR(page, fmtMoneyGroup(it.priceCents), COLS[6] - 4, topY, 8, false);
-      BillPdf.putR(page, fmtMoneyGroup(it.amountCents), COLS[7] - 4, topY, 8, false);
-      BillPdf.putL(page, BillPdf.clip(it.note, 7, 88), COLS[7] + 4, topY + 0.5, 7, false);
-    }
-
-    // ---- 合计 ----
-    if (pageIndex === pageTotal - 1) {
-      BillPdf.putL(page, '总计（大写）：' + cnyUpper(b.totalCents), PAGE_L + 6, TABLE_BOTTOM + 10, 9, true);
-      BillPdf.putR(page, '小写：¥' + fmtMoneyGroup(b.totalCents), PAGE_R - 6, TABLE_BOTTOM + 10, 9, true);
-
-      // ---- 结算：四段等宽分开写，付款状态并进第四段，避免和金额挤在一行 ----
-      const sy: number = TABLE_BOTTOM + 44;
-      BillPdf.putL(page, '本次应收：¥' + fmtMoneyGroup(b.totalCents), PAGE_L + 6, sy, 9, false);
-      BillPdf.putL(page, '此前欠款：¥' + fmtMoneyGroup(b.prevDebtCents), PAGE_L + 126, sy, 9, false);
-      BillPdf.putL(page, '收款合计：¥' + fmtMoneyGroup(b.receivedCents), PAGE_L + 246, sy, 9, false);
-      BillPdf.putL(page, '已付定金：¥' + fmtMoneyGroup(b.depositCents) + '（' + b.payState + '）',
-        PAGE_L + 366, sy, 9, false);
-
-      // ---- 备注 ----
-      if (b.remark.length > 0) {
-        const lines: string[] = BillPdf.wrap('备注：' + b.remark, 7.5, PAGE_R - PAGE_L - 16, 6);
-        for (let i = 0; i < lines.length; i++) {
-          BillPdf.putL(page, lines[i], PAGE_L + 8, NOTE_TOP + 8 + i * 12, 7.5, false);
+      BillPdf.putL(page, BillPdf.clip(nm, 8.5, 148), COLS[2] + 7, ty, 8.5, false);
+      BillPdf.putC(page, BillPdf.clip(it.unit, 8.5, 38), (COLS[3] + COLS[4]) / 2, ty, 8.5, false);
+      BillPdf.putR(page, fmtQty(it.qty), COLS[5] - 6, ty, 8.5, false);
+      BillPdf.putR(page, fmtMoneyGroup(it.priceCents), COLS[6] - 6, ty, 8.5, false);
+      BillPdf.putR(page, fmtMoneyGroup(it.amountCents), COLS[7] - 6, ty, 8.5, false);
+      // 单据备注：宽 218，最多两行小字
+      if (it.note.length > 0) {
+        const nl: string[] = BillPdf.wrap(it.note, 7.5, COLS[8] - COLS[7] - 12, 2);
+        for (let k = 0; k < nl.length; k++) {
+          BillPdf.putL(page, nl[k], COLS[7] + 6, ROW_TOP + ROW_H * r + 3 + k * 9, 7.5, false);
         }
       }
-
-      // ---- 页脚 ----
-      if (b.shopAddr.length > 0) {
-        BillPdf.putL(page, '展厅/仓库地址：' + BillPdf.clip(b.shopAddr, 8, 400), PAGE_L + 6, 786, 8, false);
-      }
-      BillPdf.putR(page, '（盖章）', PAGE_R - 40, 800, 8, false);
-    } else {
-      BillPdf.putC(page, '第 ' + (pageIndex + 1).toString() + ' 页 / 共 ' + pageTotal.toString() + ' 页',
-        (PAGE_L + PAGE_R) / 2, TABLE_BOTTOM + 20, 8, false);
     }
 
-    if (pageTotal > 1 && pageIndex < pageTotal - 1) {
-      BillPdf.putC(page, '（续下页）', (PAGE_L + PAGE_R) / 2, TABLE_BOTTOM + 8, 8, false);
+    if (pageIndex === pageTotal - 1) {
+      // ---- 合计行：总计大写 / 数量合计 / 合计金额 / 已付定金 ----
+      BillPdf.putL(page, '总计大写：' + cnyUpper(b.totalCents), COLS[0] + 6, SUM_TOP + 5, 9, false);
+      BillPdf.putC(page, fmtQty(BillPdf.sumQty(b)), (COLS[3] + COLS[4]) / 2, SUM_TOP + 5, 9, false);
+      BillPdf.putL(page, '合计：', COLS[4] + 6, SUM_TOP + 5, 9, false);
+      BillPdf.putR(page, fmtMoneyGroup(b.totalCents), COLS[7] - 6, SUM_TOP + 5, 9, false);
+      BillPdf.putL(page, '已付定金：' + fmtMoneyGroup(b.depositCents), COLS[7] + 6, SUM_TOP + 5, 9, false);
+
+      // ---- 结算行：本次应收 / 此前欠款 / 收款合计 / 付款状态 ----
+      BillPdf.putL(page, '本次应收：', SEG[0] + 6, SET_TOP + 5, 9, false);
+      BillPdf.putL(page, fmtMoneyGroup(b.totalCents), SEG[1] + 18, SET_TOP + 5, 9, false);
+      BillPdf.putL(page, '此前欠款：' + fmtMoneyGroup(b.prevDebtCents), SEG[2] + 10, SET_TOP + 5, 9, false);
+      BillPdf.putL(page, '收款合计：' + fmtMoneyGroup(b.receivedCents), SEG[3] + 10, SET_TOP + 5, 9, false);
+      BillPdf.putC(page, b.payState, (SEG[4] + SEG[5]) / 2, SET_TOP + 5, 9, false);
+
+      // ---- 备注条款 ----
+      let ny: number = NOTE_TOP;
+      if (b.remark.length > 0) {
+        const lines: string[] = BillPdf.wrap('备注：' + b.remark, 8, 630, 3);
+        for (let i = 0; i < lines.length; i++) {
+          BillPdf.putL(page, lines[i], PAGE_L, ny, 8, false);
+          ny += 11;
+        }
+        ny += 2;
+      }
+      // ---- 收款卡号 / 户名 ----
+      if (b.bankCard.length > 0 || b.accountName.length > 0) {
+        let s: string = '';
+        if (b.bankCard.length > 0) {
+          s += '卡号：' + b.bankCard;
+        }
+        if (b.accountName.length > 0) {
+          s += (s.length > 0 ? '          ' : '') + '户名：' + b.accountName;
+        }
+        BillPdf.putL(page, s, PAGE_L, ny, 9, false);
+        ny += 17;
+      }
+      // ---- 展厅地址 / 收货人 / 送货日期 ----
+      if (b.shopAddr.length > 0) {
+        BillPdf.putL(page, '展厅/仓库地址：' + BillPdf.clip(b.shopAddr, 9, 400), PAGE_L, ny, 9, false);
+      }
+      BillPdf.putL(page, '收货人：' + b.receiver, SEG[3], ny, 9, false);
+      BillPdf.putL(page, '送货日期：' + fmtIsoDate(b.date), 640, ny, 9, false);
+      BillPdf.putC(page, '（盖章）', 740, ny + 22, 9, false);
+    } else {
+      BillPdf.putC(page, '（续下页）', mid, SUM_TOP + 5, 9, false);
+    }
+
+    if (pageTotal > 1) {
+      BillPdf.putR(page, '第 ' + (pageIndex + 1).toString() + ' / ' + pageTotal.toString() + ' 页',
+        PAGE_R, PAGE_H - 24, 7.5, false);
     }
   }
 

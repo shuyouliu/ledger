@@ -33,6 +33,9 @@ export interface Bill {
   buyerPhone: string;  // 购方手机
   buyerAddr: string;   // 购买地址
   receiver: string;    // 收货人
+  hdrNote: string;     // 抬头备注，如「送货安装」，打在编号那一栏
+  bankCard: string;    // 收款卡号，打在备注区
+  accountName: string; // 收款户名
   items: BillItem[];
   totalCents: number;   // 合计（分）
   depositCents: number; // 已付定金（分）
@@ -85,6 +88,8 @@ export interface ShopInfo {
   managerTel: string;
   salesman: string;
   remark: string;
+  bankCard: string;    // 收款卡号
+  accountName: string; // 收款户名
 }
 
 /** 单据标题可选项 */
@@ -110,7 +115,10 @@ export function billNoPrefix(title: string): string {
 }
 
 export function emptyShop(): ShopInfo {
-  return { name: '', phone: '', addr: '', manager: '', managerTel: '', salesman: '', remark: '' };
+  return {
+    name: '', phone: '', addr: '', manager: '', managerTel: '', salesman: '', remark: '',
+    bankCard: '', accountName: ''
+  };
 }
 
 export function emptyItem(seq: number): BillItem {
@@ -134,6 +142,9 @@ export function emptyBill(shop: ShopInfo): Bill {
     buyerPhone: '',
     buyerAddr: '',
     receiver: '',
+    hdrNote: '',
+    bankCard: shop.bankCard,
+    accountName: shop.accountName,
     items: [emptyItem(1)],
     totalCents: 0,
     depositCents: 0,

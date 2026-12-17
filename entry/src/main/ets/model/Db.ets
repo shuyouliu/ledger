@@ -107,6 +107,8 @@ export class Db {
       'total INTEGER NOT NULL DEFAULT 0, deposit INTEGER NOT NULL DEFAULT 0, ' +
       'received INTEGER NOT NULL DEFAULT 0, prev_debt INTEGER NOT NULL DEFAULT 0, ' +
       'pay_state TEXT NOT NULL DEFAULT \'货款已付清\', remark TEXT NOT NULL DEFAULT \'\', ' +
+      'hdr_note TEXT NOT NULL DEFAULT \'\', bank_card TEXT NOT NULL DEFAULT \'\', ' +
+      'account_name TEXT NOT NULL DEFAULT \'\', ' +
       'created INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL DEFAULT 0)');
     st.executeSync('CREATE TABLE IF NOT EXISTS bill_items (' +
       'bill_id INTEGER NOT NULL, seq INTEGER NOT NULL DEFAULT 1, ' +
@@ -125,6 +127,23 @@ export class Db {
       'note TEXT NOT NULL DEFAULT \'\', used INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL DEFAULT 0, ' +
       'PRIMARY KEY (name, spec))');
     st.executeSync('CREATE INDEX IF NOT EXISTS idx_bills_date ON bills (date)');
+    Db.migrateBills(st);
+  }
+
+  /** 老库补列：CREATE TABLE IF NOT EXISTS 不会给已有表加字段，这里逐列补一次，已存在就跳过 */
+  private static migrateBills(st: relationalStore.RdbStore): void {
+    const cols: string[] = [
+      'hdr_note',
+      'bank_card',
+      'account_name'
+    ];
+    for (let i = 0; i < cols.length; i++) {
+      try {
+        st.executeSync('ALTER TABLE bills ADD COLUMN ' + cols[i] + ' TEXT NOT NULL DEFAULT \'\'');
+      } catch (err) {
+        // 列已存在，忽略
+      }
+    }
   }
 
   // ---------- 元信息 ----------

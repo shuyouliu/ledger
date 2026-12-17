@@ -76,6 +76,7 @@ export struct BillEdit {
       shopName: b.shopName, shopPhone: b.shopPhone, shopAddr: b.shopAddr,
       manager: b.manager, managerTel: b.managerTel, salesman: b.salesman,
       buyer: b.buyer, buyerPhone: b.buyerPhone, buyerAddr: b.buyerAddr, receiver: b.receiver,
+      hdrNote: b.hdrNote, bankCard: b.bankCard, accountName: b.accountName,
       items: [], totalCents: b.totalCents, depositCents: b.depositCents,
       receivedCents: b.receivedCents, prevDebtCents: b.prevDebtCents,
       payState: b.payState, remark: b.remark, createdTs: b.createdTs, updatedTs: b.updatedTs
@@ -93,7 +94,8 @@ export struct BillEdit {
   private static cloneShop(s: ShopInfo): ShopInfo {
     return {
       name: s.name, phone: s.phone, addr: s.addr,
-      manager: s.manager, managerTel: s.managerTel, salesman: s.salesman, remark: s.remark
+      manager: s.manager, managerTel: s.managerTel, salesman: s.salesman, remark: s.remark,
+      bankCard: s.bankCard, accountName: s.accountName
     };
   }
 
@@ -288,6 +290,8 @@ export struct BillEdit {
     b.manager = this.shop.manager;
     b.managerTel = this.shop.managerTel;
     b.salesman = this.shop.salesman;
+    b.bankCard = this.shop.bankCard;
+    b.accountName = this.shop.accountName;
     const items: BillItem[] = [];
     for (let i = 0; i < this.rows(); i++) {
       const name: string = this.nameT[i].trim();
@@ -621,6 +625,12 @@ export struct BillEdit {
               .alignItems(HorizontalAlign.Start)
             }
             .width('100%')
+
+            this.FieldInput('单据备注', this.bill.hdrNote, (v: string) => {
+              const b: Bill = BillEdit.clone(this.bill);
+              b.hdrNote = v;
+              this.bill = b;
+            }, '打在右上角，如：送货安装 / 自提')
           }
           .width('100%')
           .padding(PAD)
@@ -689,6 +699,25 @@ export struct BillEdit {
                   s.remark = v;
                 });
               }, '如：定制产品一律不退货，质保三年')
+
+              Row({ space: 8 }) {
+                Column() {
+                  this.FieldInput('收款卡号', this.shop.bankCard, (v: string) => {
+                    this.setShop((s: ShopInfo) => {
+                      s.bankCard = v;
+                    });
+                  }, '打在单据下方')
+                }.layoutWeight(2)
+
+                Column() {
+                  this.FieldInput('收款户名', this.shop.accountName, (v: string) => {
+                    this.setShop((s: ShopInfo) => {
+                      s.accountName = v;
+                    });
+                  })
+                }.layoutWeight(1)
+              }
+              .width('100%')
             }
           }
           .width('100%')
