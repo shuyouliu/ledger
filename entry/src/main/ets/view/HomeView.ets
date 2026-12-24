@@ -1,5 +1,5 @@
 import { Store } from '../model/Store';
-import { Entry, EntryKind, Member, MemberInfo, PeriodSum, SCOPE_ALL, ViewScope } from '../model/Types';
+import { Entry, entryTags, EntryKind, Member, MemberInfo, PeriodSum, SCOPE_ALL, ViewScope } from '../model/Types';
 import { fmtDayLabel, fmtSigned, fmtTime, parseInput, fmtPlain, monthKey } from '../model/Fmt';
 import {
   entriesOfMonth, sumPeriod, filterScopeList, capitalTotal,
@@ -45,6 +45,14 @@ export struct HomeView {
   @State entryKind: EntryKind = 'expense';
   /** 列表一次渲染多少条：账目上千时先只渲染一屏多一点，滚到底再追加，避免首帧卡顿 */
   @State rowLimit: number = 120;
+  /** 打标签面板是否展开 */
+  @State tagPanel: boolean = false;
+  /** 正在给这批账打哪个标签；空串表示不在勾选模式 */
+  @State tagName: string = '';
+  /** 打标签面板里的输入内容 */
+  @State tagInput: string = '';
+  /** 勾选模式里已选中的流水 id */
+  @State picked: number[] = [];
   onEdit: (e: Entry) => void = () => {
   };
   /** 本地账目变更后通知父级刷新数据版本号 */
@@ -240,6 +248,102 @@ export struct HomeView {
     this.onDataChanged();
   }
 
+  // ---------- 标签 ----------
+
+  /** 用过的标签，多的在前 */
+  private tagList(): string[] {
+    return Store.allTags();
+  }
+
+  /** 这条账是不是已经打了当前这个标签 */
+  private hasTag(e: Entry, name: string): boolean {
+    const tags: string[] = entryTags(e);
+    return tags.indexOf(name) >= 0;
+  }
+
+  private isPicked(id: number): boolean {
+    return this.picked.indexOf(id) >= 0;
+  }
+
+  /** 勾选模式下点一整行：切换选中；已经有这个标签的不让再打 */
+  private togglePick(e: Entry): void {
+    if (this.hasTag(e, this.tagName)) {
+      return;
+    }
+    const out: number[] = [];
+    let had: boolean = false;
+    for (let i = 0; i < this.picked.length; i++) {
+      if (this.picked[i] === e.id) {
+        had = true;
+        continue;
+      }
+      out.push(this.picked[i]);
+    }
+    if (!had) {
+      out.push(e.id);
+    }
+    this.picked = out;
+  }
+
+  /** 当前可见范围内全选（跳过已经打了这个标签的） */
+  private pickAllVisible(): void {
+    const list: Entry[] = this.visible();
+    const out: number[] = [];
+    for (let i = 0; i < list.length; i++) {
+      if (!this.hasTag(list[i], this.tagName)) {
+        out.push(list[i].id);
+      }
+    }
+    this.picked = out;
+  }
+
+  /** 从面板进入勾选模式：标签名确定下来，清空上次的勾选 */
+  private startTagPick(): void {
+    const name: string = this.tagInput.trim();
+    if (name.length === 0) {
+      return;
+    }
+    this.tagName = name;
+    this.picked = [];
+    this.tagPanel = false;
+  }
+
+  /** 退出勾选模式，不动数据 */
+  private cancelTag(): void {
+    this.tagName = '';
+    this.picked = [];
+    this.tagPanel = false;
+  }
+
+  /** 确定：把勾中的账批量打上当前标签 */
+  private applyTag(): void {
+    const name: string = this.tagName;
+    const ids: number[] = this.picked;
+    if (name.length === 0 || ids.length === 0) {
+      return;
+    }
+    const n: number = Store.tagEntries(ids, name);
+    this.entries = Store.all().slice();
+    this.onDataChanged();
+    this.tagName = '';
+    this.picked = [];
+    this.tagInput = '';
+    this.hint = n > 0 ? ('已给 ' + n.toString() + ' 条打上「' + name + '」') : '勾中的账本来就有这个标签';
+  }
+
+  /** 行内展示的标签文本： #载具 #太阳 */
+  private tagText(e: Entry): string {
+    const tags: string[] = entryTags(e);
+    if (tags.length === 0) {
+      return '';
+    }
+    let s: string = '';
+    for (let i = 0; i < tags.length; i++) {
+      s += (i > 0 ? ' ' : '') + '#' + tags[i];
+    }
+    return s;
+  }
+
   private kindLabel(k: EntryKind): string {
     if (k === 'income') {
       return '收入';
@@ -399,7 +503,8 @@ export struct HomeView {
   @Builder
   DeleteBtn(e: Entry) {
     // 结转记录是归档留下的基数，删掉余额就对不上了，不给删除入口
-    if (e.kind !== 'opening') {
+    // 勾选打标签期间也不给左滑删除，避免误删
+    if (e.kind !== 'opening' && this.tagName.length === 0) {
       Button('删除')
         .type(ButtonType.Normal)
         .fontSize(FONT_BODY)
@@ -411,6 +516,36 @@ export struct HomeView {
           this.removeEntry(e);
         })
     }
+  }
+
+  /** 勾选模式下每行前面的方框：蓝底=已勾中，灰底=本来就有这个标签 */
+  @Builder
+  PickBox(e: Entry) {
+    Text(this.hasTag(e, this.tagName) || this.isPicked(e.id) ? '✓' : '')
+      .fontSize(13)
+      .fontColor(Color.White)
+      .width(22)
+      .height(22)
+      .textAlign(TextAlign.Center)
+      .borderRadius(6)
+      .backgroundColor(this.hasTag(e, this.tagName) ? COL_SUB : (this.isPicked(e.id) ? COL_ACCENT : '#FFFFFF'))
+      .border({ width: 1.5, color: this.hasTag(e, this.tagName) ? COL_SUB : COL_ACCENT })
+      .margin({ right: 10 })
+  }
+
+  /** 打标签面板里的已有标签，点了填进输入框 */
+  @Builder
+  TagChip(t: string) {
+    Text('#' + t)
+      .fontSize(FONT_SUB)
+      .fontColor(this.tagInput === t ? Color.White : COL_ACCENT)
+      .backgroundColor(this.tagInput === t ? COL_ACCENT : COL_ACCENT_BG)
+      .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+      .borderRadius(12)
+      .margin({ right: 8, bottom: 8 })
+      .onClick(() => {
+        this.tagInput = t;
+      })
   }
 
   build() {
@@ -565,39 +700,86 @@ export struct HomeView {
       .borderRadius(RADIUS)
       .margin({ left: PAD, right: PAD, top: 10 })
 
-      // ---- 明细范围切换 ----
-      Row() {
-        Text(this.range === 'month' ? '当月流水' : '全部明细')
-          .fontSize(FONT_SUB)
-          .fontColor(COL_SUB)
-          .layoutWeight(1)
-
+      // ---- 明细范围切换；勾选模式下整行换成操作条 ----
+      if (this.tagName.length > 0) {
         Row() {
-          Text('当月')
+          Text('打「' + this.tagName + '」· 已选 ' + this.picked.length.toString() + ' 条')
             .fontSize(FONT_SUB)
-            .fontColor(this.range === 'month' ? COL_ACCENT : COL_SUB)
-            .backgroundColor(this.range === 'month' ? COL_ACCENT_BG : COL_CARD)
-            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-            .borderRadius(12)
+            .fontColor(COL_TEXT)
+            .layoutWeight(1)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text('全选')
+            .fontSize(FONT_SUB)
+            .fontColor(COL_ACCENT)
+            .padding({ left: 8, right: 8, top: 6, bottom: 6 })
             .onClick(() => {
-              this.range = 'month';
-              this.rowLimit = 120;
+              this.pickAllVisible();
             })
-          Text('全部')
+          Text('确定')
             .fontSize(FONT_SUB)
-            .fontColor(this.range === 'all' ? COL_ACCENT : COL_SUB)
-            .backgroundColor(this.range === 'all' ? COL_ACCENT_BG : COL_CARD)
+            .fontColor(this.picked.length > 0 ? Color.White : COL_SUB)
+            .backgroundColor(this.picked.length > 0 ? COL_ACCENT : '#EDEFF2')
             .padding({ left: 12, right: 12, top: 6, bottom: 6 })
             .borderRadius(12)
-            .margin({ left: 8 })
+            .margin({ left: 4 })
             .onClick(() => {
-              this.range = 'all';
-              this.rowLimit = 120;
+              this.applyTag();
+            })
+          Text('取消')
+            .fontSize(FONT_SUB)
+            .fontColor(COL_SUB)
+            .padding({ left: 10, right: 2, top: 6, bottom: 6 })
+            .onClick(() => {
+              this.cancelTag();
             })
         }
+        .width('100%')
+        .padding({ left: PAD + 2, right: PAD + 2, top: 4, bottom: 6 })
+      } else {
+        Row() {
+          Text(this.range === 'month' ? '当月流水' : '全部明细')
+            .fontSize(FONT_SUB)
+            .fontColor(COL_SUB)
+            .layoutWeight(1)
+
+          Text('标签')
+            .fontSize(FONT_SUB)
+            .fontColor(COL_ACCENT)
+            .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+            .margin({ right: 8 })
+            .onClick(() => {
+              this.tagInput = '';
+              this.tagPanel = true;
+            })
+
+          Row() {
+            Text('当月')
+              .fontSize(FONT_SUB)
+              .fontColor(this.range === 'month' ? COL_ACCENT : COL_SUB)
+              .backgroundColor(this.range === 'month' ? COL_ACCENT_BG : COL_CARD)
+              .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+              .borderRadius(12)
+              .onClick(() => {
+                this.range = 'month';
+                this.rowLimit = 120;
+              })
+            Text('全部')
+              .fontSize(FONT_SUB)
+              .fontColor(this.range === 'all' ? COL_ACCENT : COL_SUB)
+              .backgroundColor(this.range === 'all' ? COL_ACCENT_BG : COL_CARD)
+              .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+              .borderRadius(12)
+              .margin({ left: 8 })
+              .onClick(() => {
+                this.range = 'all';
+                this.rowLimit = 120;
+              })
+          }
+        }
+        .width('100%')
+        .padding({ left: PAD + 2, right: PAD + 2, top: 4, bottom: 6 })
       }
-      .width('100%')
-      .padding({ left: PAD + 2, right: PAD + 2, top: 4, bottom: 6 })
 
       // ---- 记录列表 ----
       List() {
@@ -613,6 +795,9 @@ export struct HomeView {
           } else {
             ListItem() {
               Row() {
+                if (this.tagName.length > 0) {
+                  this.PickBox(row.entry)
+                }
                 Column() {
                   Row() {
                     Text(row.entry.cat)
@@ -637,10 +822,22 @@ export struct HomeView {
                   }
                   .width('100%')
 
-                  Text(fmtTime(row.entry.ts))
-                    .fontSize(FONT_SUB)
-                    .fontColor(COL_SUB)
-                    .margin({ top: 4 })
+                  Row() {
+                    Text(fmtTime(row.entry.ts))
+                      .fontSize(FONT_SUB)
+                      .fontColor(COL_SUB)
+                    if (this.tagText(row.entry).length > 0) {
+                      Text(this.tagText(row.entry))
+                        .fontSize(FONT_SUB)
+                        .fontColor(COL_ACCENT)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .margin({ left: 8 })
+                        .layoutWeight(1)
+                    }
+                  }
+                  .width('100%')
+                  .margin({ top: 4 })
                 }
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1)
@@ -656,6 +853,11 @@ export struct HomeView {
               .backgroundColor(COL_CARD)
               .borderRadius(RADIUS)
               .onClick(() => {
+                // 勾选模式下行点击只切选中，不打开编辑
+                if (this.tagName.length > 0) {
+                  this.togglePick(row.entry);
+                  return;
+                }
                 // 结转记录只读，点开也没有可改的东西
                 if (row.entry.kind !== 'opening') {
                   this.onEdit(row.entry);
@@ -668,7 +870,7 @@ export struct HomeView {
         }, (row: ListRow) => row.isDay
           ? ('d' + row.day)
           : ('e' + row.entry.id.toString() + '-' + row.entry.cents.toString() + '-' + row.entry.cat +
-            '-' + row.entry.note + '-' + row.entry.ts.toString()))
+            '-' + row.entry.note + '-' + row.entry.ts.toString() + '-t' + this.tagText(row.entry)))
 
         // 上千笔时不让整份列表一次进内存：先渲染 120 条，滚到底再追加
         if (this.visible().length > this.rowLimit) {
@@ -704,6 +906,90 @@ export struct HomeView {
       .width('100%')
       .height('100%')
       .backgroundColor(COL_BG)
+
+      // ---- 打标签面板 ----
+      if (this.tagPanel) {
+        Column() {
+          Blank()
+            .layoutWeight(1)
+            .onClick(() => {
+              this.tagPanel = false;
+            })
+
+          Column() {
+            Text('打标签')
+              .fontSize(FONT_BODY + 4)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(COL_TEXT)
+              .width('100%')
+              .margin({ bottom: 4 })
+            Text('输入标签名，下一步勾选要打的账单')
+              .fontSize(FONT_SUB)
+              .fontColor(COL_SUB)
+              .width('100%')
+              .margin({ bottom: 12 })
+
+            TextInput({ text: this.tagInput, placeholder: '标签名，如 载具' })
+              .fontSize(FONT_BODY)
+              .backgroundColor(COL_BG)
+              .borderRadius(12)
+              .border({ width: 1.5, color: COL_ACCENT })
+              .padding({ left: 14, right: 14 })
+              .height(46)
+              .width('100%')
+              .enterKeyType(EnterKeyType.Done)
+              .onChange((v: string) => {
+                this.tagInput = v;
+              })
+              .onSubmit(() => {
+                this.startTagPick();
+              })
+
+            if (this.tagList().length > 0) {
+              Text('用过的标签')
+                .fontSize(FONT_SUB)
+                .fontColor(COL_SUB)
+                .width('100%')
+                .margin({ top: 12, bottom: 8 })
+              Flex({ wrap: FlexWrap.Wrap }) {
+                ForEach(this.tagList(), (t: string) => {
+                  this.TagChip(t);
+                }, (t: string) => 'tag-' + t + '-' + (this.tagInput === t ? '1' : '0'))
+              }
+              .width('100%')
+            }
+
+            Row() {
+              Button('取消')
+                .type(ButtonType.Normal)
+                .fontSize(FONT_BODY)
+                .fontColor(COL_SUB)
+                .backgroundColor(COL_BG)
+                .layoutWeight(1)
+                .onClick(() => {
+                  this.tagPanel = false;
+                })
+              Button('下一步：勾选账单')
+                .fontSize(FONT_BODY)
+                .backgroundColor(this.tagInput.trim().length > 0 ? COL_ACCENT : '#C8CDD4')
+                .layoutWeight(2)
+                .margin({ left: 10 })
+                .onClick(() => {
+                  this.startTagPick();
+                })
+            }
+            .width('100%')
+            .margin({ top: 18 })
+          }
+          .width('100%')
+          .padding(PAD + 4)
+          .backgroundColor(COL_CARD)
+          .borderRadius({ topLeft: 20, topRight: 20 })
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#55000000')
+      }
     }
     .width('100%')
     .height('100%')

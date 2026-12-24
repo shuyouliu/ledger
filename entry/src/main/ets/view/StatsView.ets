@@ -1,9 +1,11 @@
 import { Store } from '../model/Store';
-import { CatSum, Entry, KindSum, MemberInfo, MonthTrend, PeriodStats, PeriodSum, ViewScope, YearSum } from '../model/Types';
+import {
+  CatSum, Entry, entryTags, KindSum, MemberInfo, MonthTrend, PeriodStats, PeriodSum, TagSum, ViewScope, YearSum
+} from '../model/Types';
 import { fmtPlain, fmtSigned, fmtDay, monthKey } from '../model/Fmt';
 import {
-  allMonths, entriesOfCategory, entriesOfMonth, filterKind, filterScope, monthlyTrend,
-  periodStats, shiftMonth, sumByCategory, sumByYear, sumKind, sumPeriod
+  allMonths, allTagsOf, entriesOfCategory, entriesOfMonth, filterKind, filterScope, filterTag, monthlyTrend,
+  periodStats, shiftMonth, sumByCategory, sumByTag, sumByYear, sumKind, sumPeriod
 } from '../model/Stats';
 import {
   COL_ACCENT, COL_ACCENT_BG, COL_CARD, COL_EXPENSE, COL_INCOME, COL_WARN,
@@ -29,6 +31,8 @@ export struct StatsView {
   @State showMonthList: boolean = false;
   /** 流水类型筛选：all / expense / income / capital / transfer */
   @State kindFilter: string = 'all';
+  /** 标签筛选：空字符串表示不按标签筛 */
+  @State tagFilter: string = '';
   /** 趋势区间：6 个月或 12 个月（1 年） */
   @State trendMonths: number = 6;
   /** 明细列表一次渲染多少条，避免几千笔时首帧卡顿 */
@@ -94,6 +98,16 @@ export struct StatsView {
     return s;
   }
 
+  /** 明细行里那串 #标签 */
+  private tagLine(e: Entry): string {
+    const tags: string[] = entryTags(e);
+    let s: string = '';
+    for (let i = 0; i < tags.length; i++) {
+      s += (i > 0 ? ' ' : '') + '#' + tags[i];
+    }
+    return s;
+  }
+
   /** 按 id 取名：查本组件的 members（响应式），改名/导入后跟着变 */
   private memberLabel(id: string): string {
     for (let i = 0; i < this.members.length; i++) {
@@ -118,7 +132,17 @@ export struct StatsView {
   }
 
   private scoped(): Entry[] {
-    return filterScope(this.entries, this.scope);
+    // 先按视角，再按标签；标签为空时 filterTag 原样返回
+    return filterTag(filterScope(this.entries, this.scope), this.tagFilter);
+  }
+
+  /** 当前视角下用过的标签，给筛选条用 */
+  private tagOptions(): string[] {
+    return allTagsOf(filterScope(this.entries, this.scope));
+  }
+
+  private tagSums(): TagSum[] {
+    return sumByTag(filterScope(this.entries, this.scope), this.month);
   }
 
   private sum(): PeriodSum {
@@ -269,8 +293,7 @@ export struct StatsView {
   }
 
   @Builder
-  DetailRow(e: Entry) {
-    Column() {
+  DetailRow(e: Entry) {    Column() {
       Row() {
         Text(e.note.length > 0 ? e.note : '（无备注）')
           .fontSize(FONT_BODY)
@@ -293,6 +316,14 @@ export struct StatsView {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
+        if (e.tags !== undefined && e.tags.length > 0) {
+          Text(this.tagLine(e))
+            .fontSize(FONT_SUB)
+            .fontColor(COL_ACCENT)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .margin({ left: 8 })
+        }
         Text(this.kindName(e.kind))
           .fontSize(FONT_SUB)
           .fontColor(COL_SUB)
@@ -429,6 +460,48 @@ export struct StatsView {
       .scrollBar(BarState.Off)
       .width('100%')
       .padding({ left: PAD, right: PAD, bottom: 10 })
+
+      // ---- 标签筛选：只列这个视角下真用过的标签 ----
+      if (this.tagOptions().length > 0) {
+        Scroll() {
+          Row() {
+            Text('标签')
+              .fontSize(FONT_SUB)
+              .fontColor(COL_SUB)
+              .margin({ right: 8 })
+            Text('全部')
+              .fontSize(FONT_SUB)
+              .fontColor(this.tagFilter.length === 0 ? Color.White : COL_SUB)
+              .backgroundColor(this.tagFilter.length === 0 ? COL_ACCENT : COL_CARD)
+              .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+              .borderRadius(12)
+              .margin({ right: 6 })
+              .onClick(() => {
+                this.tagFilter = '';
+                this.expanded = '';
+                this.detailLimit = 200;
+              })
+            ForEach(this.tagOptions(), (t: string) => {
+              Text('#' + t)
+                .fontSize(FONT_SUB)
+                .fontColor(this.tagFilter === t ? Color.White : COL_ACCENT)
+                .backgroundColor(this.tagFilter === t ? COL_ACCENT : COL_ACCENT_BG)
+                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                .borderRadius(12)
+                .margin({ right: 6 })
+                .onClick(() => {
+                  this.tagFilter = t;
+                  this.expanded = '';
+                  this.detailLimit = 200;
+                })
+            }, (t: string) => 'tf-' + t + '-' + (this.tagFilter === t ? '1' : '0'))
+          }
+        }
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+        .width('100%')
+        .padding({ left: PAD, right: PAD, bottom: 10 })
+      }
 
       // ---- 合计 ----
       Column() {
@@ -585,6 +658,54 @@ export struct StatsView {
         .width('100%')
         .padding({ left: PAD, right: PAD, bottom: 4 })
       }
+      }
+
+      // ---- 标签汇总：一条账挂多个标签时会在每个标签下各算一次 ----
+      if (this.kindFilter === 'all' && this.tagSums().length > 0) {
+        Column() {
+          Row() {
+            Text('标签汇总')
+              .fontSize(FONT_BODY)
+              .fontColor(COL_TEXT)
+              .layoutWeight(1)
+            Text('多标签的账会重复计入')
+              .fontSize(FONT_SUB)
+              .fontColor(COL_SUB)
+          }
+          .width('100%')
+          .margin({ bottom: 6 })
+
+          ForEach(this.tagSums(), (s: TagSum) => {
+            Row() {
+              Text('#' + s.tag)
+                .fontSize(FONT_BODY)
+                .fontColor(this.tagFilter === s.tag ? COL_ACCENT : COL_TEXT)
+                .layoutWeight(1)
+              Text(s.expense > 0 ? '支 ' + fmtPlain(s.expense) : '')
+                .fontSize(FONT_SUB)
+                .fontColor(COL_EXPENSE)
+                .margin({ right: 8 })
+              Text(s.income > 0 ? '收 ' + fmtPlain(s.income) : '')
+                .fontSize(FONT_SUB)
+                .fontColor(COL_INCOME)
+                .margin({ right: 8 })
+              Text(s.count.toString() + ' 笔')
+                .fontSize(FONT_SUB)
+                .fontColor(COL_SUB)
+            }
+            .width('100%')
+            .padding({ top: 11, bottom: 11 })
+            .onClick(() => {
+              // 点一行就把这个标签当成筛选条件，回到上面的口径
+              this.tagFilter = s.tag;
+              this.expanded = '';
+              this.detailLimit = 200;
+            })
+          }, (s: TagSum) => 'ts' + s.tag + '-' + s.income.toString() + '-' + s.expense.toString() +
+            '-' + s.count.toString() + '-' + (this.tagFilter === s.tag ? '1' : '0'))
+        }
+        .width('100%')
+        .padding({ left: PAD, right: PAD, bottom: 10 })
       }
 
       // ---- 分类汇总 ----

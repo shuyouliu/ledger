@@ -1,5 +1,5 @@
 import { Store } from '../model/Store';
-import { Entry, MemberInfo, SCOPE_ALL, ViewScope } from '../model/Types';
+import { Entry, entryTags, MemberInfo, SCOPE_ALL, ViewScope } from '../model/Types';
 import { HomeView } from '../view/HomeView';
 import { StatsView } from '../view/StatsView';
 import { MaintainView } from '../view/MaintainView';
@@ -59,7 +59,11 @@ struct Index {
   }
 
   private openEdit(e: Entry): void {
-    this.draft = { id: e.id, cents: e.cents, cat: e.cat, note: e.note, ts: e.ts, member: e.member, kind: e.kind, toMember: e.toMember };
+    this.draft = {
+      id: e.id, cents: e.cents, cat: e.cat, note: e.note, ts: e.ts,
+      member: e.member, kind: e.kind, toMember: e.toMember,
+      tags: entryTags(e).slice()
+    };
     this.isNew = false;
     this.sheetKind = 1;
   }

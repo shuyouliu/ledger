@@ -1,5 +1,91 @@
-import { CatSum, Entry, KindSum, MonthTrend, PeriodStats, PeriodSum, ViewScope, YearSum } from './Types';
+import { CatSum, Entry, entryTags, KindSum, MonthTrend, PeriodStats, PeriodSum, TagSum, ViewScope, YearSum } from './Types';
 import { monthKey } from './Fmt';
+
+/** 按标签过滤：tag 为空表示不筛；一条账有多个标签时，只要命中就算 */
+export function filterTag(entries: Entry[], tag: string): Entry[] {
+  if (tag.length === 0) {
+    return entries;
+  }
+  const out: Entry[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    const tags: string[] = entryTags(entries[i]);
+    if (tags.indexOf(tag) >= 0) {
+      out.push(entries[i]);
+    }
+  }
+  return out;
+}
+
+/** 出现过的标签，按用得多的在前 */
+export function allTagsOf(entries: Entry[]): string[] {
+  const count: Map<string, number> = new Map<string, number>();
+  for (let i = 0; i < entries.length; i++) {
+    const tags: string[] = entryTags(entries[i]);
+    for (let j = 0; j < tags.length; j++) {
+      const t: string = tags[j];
+      const old: number = count.get(t) === undefined ? 0 : count.get(t) as number;
+      count.set(t, old + 1);
+    }
+  }
+  const out: string[] = [];
+  count.forEach((v: number, k: string) => {
+    out.push(k);
+  });
+  out.sort((a: string, b: string): number => {
+    const va: number = count.get(a) === undefined ? 0 : count.get(a) as number;
+    const vb: number = count.get(b) === undefined ? 0 : count.get(b) as number;
+    if (vb !== va) {
+      return vb - va;
+    }
+    return a.localeCompare(b);
+  });
+  return out;
+}
+
+/**
+ * 按标签汇总。一条账挂多个标签时会在每个标签下各算一次，
+ * 所以各行相加会大于总数，界面要说明这一点。
+ */
+export function sumByTag(entries: Entry[], month: string): TagSum[] {
+  const map: Map<string, TagSum> = new Map<string, TagSum>();
+  for (let i = 0; i < entries.length; i++) {
+    const e: Entry = entries[i];
+    if (e.kind === 'opening') {
+      continue;
+    }
+    if (month.length > 0 && monthKey(e.ts) !== month) {
+      continue;
+    }
+    const tags: string[] = entryTags(e);
+    for (let j = 0; j < tags.length; j++) {
+      const key: string = tags[j];
+      let s: TagSum | undefined = map.get(key);
+      if (s === undefined) {
+        s = { tag: key, income: 0, expense: 0, count: 0 };
+        map.set(key, s);
+      }
+      s.count++;
+      if (e.cents >= 0) {
+        s.income += e.cents;
+      } else {
+        s.expense += -e.cents;
+      }
+    }
+  }
+  const out: TagSum[] = [];
+  map.forEach((v: TagSum) => {
+    out.push(v);
+  });
+  out.sort((a: TagSum, b: TagSum): number => {
+    const va: number = a.income + a.expense;
+    const vb: number = b.income + b.expense;
+    if (vb !== va) {
+      return vb - va;
+    }
+    return a.tag.localeCompare(b.tag);
+  });
+  return out;
+}
 
 /** 统计页的流水类型筛选：'all' 表示不筛（期初结转不进列表） */
 export function filterKind(entries: Entry[], kind: string): Entry[] {

@@ -1,5 +1,5 @@
 import { Store } from '../model/Store';
-import { Entry, EntryKind, Member, MemberInfo } from '../model/Types';
+import { Entry, entryTags, EntryKind, Member, MemberInfo } from '../model/Types';
 import { fmtDateTime, parseDateTimeText, parseInput } from '../model/Fmt';
 import {
   COL_ACCENT, COL_ACCENT_BG, COL_BG, COL_CARD, COL_EXPENSE, COL_INCOME, COL_LINE,
@@ -28,6 +28,10 @@ export struct EditSheet {
   @State member: Member = 'A';
   @State toMember: Member = '';
   @State entryKind: EntryKind = 'expense';
+  /** 这条账挂的标签 */
+  @State tags: string[] = [];
+  /** 标签输入框里的临时内容 */
+  @State tagDraft: string = '';
 
   private pad2(n: number): string {
     return n < 10 ? '0' + n.toString() : n.toString();
@@ -44,7 +48,58 @@ export struct EditSheet {
     this.note = this.src.note;
     this.cat = this.src.cat.length > 0 ? this.src.cat : (this.cats.length > 0 ? this.cats[0] : '');
     this.time = fmtDateTime(this.src.ts);
+    this.tags = entryTags(this.src).slice();
+    this.tagDraft = '';
     this.err = '';
+  }
+
+  private hasTag(t: string): boolean {
+    return this.tags.indexOf(t) >= 0;
+  }
+
+  /** 点一下切换：有就去掉，没有就加上 */
+  private toggleTag(t: string): void {
+    const out: string[] = [];
+    let had: boolean = false;
+    for (let i = 0; i < this.tags.length; i++) {
+      if (this.tags[i] === t) {
+        had = true;
+        continue;
+      }
+      out.push(this.tags[i]);
+    }
+    if (!had) {
+      out.push(t);
+    }
+    this.tags = out;
+  }
+
+  private addTagDraft(): void {
+    const name: string = this.tagDraft.trim();
+    if (name.length === 0) {
+      return;
+    }
+    if (this.tags.indexOf(name) < 0) {
+      const out: string[] = this.tags.slice();
+      out.push(name);
+      this.tags = out;
+    }
+    this.tagDraft = '';
+  }
+
+  /** 可选的标签：全账目用过的 + 这条自己带的，去重 */
+  private tagOptions(): string[] {
+    const out: string[] = [];
+    const used: string[] = Store.allTags();
+    for (let i = 0; i < used.length; i++) {
+      out.push(used[i]);
+    }
+    for (let i = 0; i < this.tags.length; i++) {
+      if (out.indexOf(this.tags[i]) < 0) {
+        out.push(this.tags[i]);
+      }
+    }
+    return out;
   }
 
   /** 分类候选：当前分类若不在列表里（历史数据），补在最前，保证能选中 */
@@ -121,7 +176,8 @@ export struct EditSheet {
       ts: ts,
       member: this.member,
       kind: this.entryKind,
-      toMember: this.entryKind === 'transfer' ? this.toMember : ''
+      toMember: this.entryKind === 'transfer' ? this.toMember : '',
+      tags: this.tags.slice()
     });
   }
 
@@ -178,6 +234,21 @@ export struct EditSheet {
       .onClick(() => {
         this.amount = v.toString();
         this.err = '';
+      })
+  }
+
+  /** 标签：点一下加上/去掉；标签前面带井号，跟分类区分开 */
+  @Builder
+  TagChip(t: string) {
+    Text('#' + t)
+      .fontSize(FONT_SUB)
+      .fontColor(this.hasTag(t) ? Color.White : COL_SUB)
+      .backgroundColor(this.hasTag(t) ? COL_ACCENT : COL_BG)
+      .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+      .borderRadius(12)
+      .margin({ right: 8, bottom: 8 })
+      .onClick(() => {
+        this.toggleTag(t);
       })
   }
 
@@ -327,6 +398,48 @@ export struct EditSheet {
           })
       }
       .width('100%')
+      .margin({ bottom: 12 })
+
+      Row() {
+        this.FieldLabel('标签')
+        Column() {
+          if (this.tagOptions().length > 0) {
+            Flex({ wrap: FlexWrap.Wrap }) {
+              ForEach(this.tagOptions(), (t: string) => {
+                this.TagChip(t);
+              }, (t: string) => 'et-' + t + '-' + (this.hasTag(t) ? '1' : '0'))
+            }
+            .width('100%')
+          }
+          Row() {
+            TextInput({ text: this.tagDraft, placeholder: '新标签，如 载具' })
+              .fontSize(FONT_SUB)
+              .backgroundColor(COL_BG)
+              .borderRadius(10)
+              .height(38)
+              .layoutWeight(1)
+              .enterKeyType(EnterKeyType.Done)
+              .onChange((v: string) => {
+                this.tagDraft = v;
+              })
+              .onSubmit(() => {
+                this.addTagDraft();
+              })
+            Text('加上')
+              .fontSize(FONT_SUB)
+              .fontColor(COL_ACCENT)
+              .padding({ left: 12, right: 4, top: 8, bottom: 8 })
+              .onClick(() => {
+                this.addTagDraft();
+              })
+          }
+          .width('100%')
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Top)
       .margin({ bottom: 12 })
 
       Row() {

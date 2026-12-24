@@ -28,6 +28,8 @@ export interface Entry {
   member: Member;   // 归属/转出合伙人 id
   kind: EntryKind;  // 流水类型
   toMember?: Member; // 转账：转入合伙人 id；非转账为空串
+  /** 标签，可多个；没打过标签为空数组或 undefined */
+  tags?: string[];
 }
 
 /**
@@ -74,6 +76,14 @@ export interface BooksFile {
 /** 某个分类的汇总 */
 export interface CatSum {
   cat: string;
+  income: number;  // 分
+  expense: number; // 分，正数
+  count: number;
+}
+
+/** 某个标签的汇总；一条账挂多个标签时，会在每个标签下各算一次 */
+export interface TagSum {
+  tag: string;
   income: number;  // 分
   expense: number; // 分，正数
   count: number;
@@ -143,4 +153,13 @@ export interface Account {
 export interface ImportAccountsResult {
   added: number;     // 新增条数
   skipped: number;   // 因为账号重复被跳过的条数
+}
+
+/** 取一条账的标签，没打过标签返回空数组 */
+export function entryTags(e: Entry): string[] {
+  const t: string[] | undefined = e.tags;
+  if (t === undefined) {
+    return [];
+  }
+  return t;
 }

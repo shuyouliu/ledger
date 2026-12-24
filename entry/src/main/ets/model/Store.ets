@@ -3,7 +3,7 @@ import { util } from '@kit.ArkTS';
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
-  Account, AccountLog, Book, BookInfo, BooksFile, Entry, EntryKind, ImportAccountsResult,
+  Account, AccountLog, Book, BookInfo, BooksFile, Entry, entryTags, EntryKind, ImportAccountsResult,
   LedgerData, Member, MemberInfo, SCOPE_ALL
 } from './Types';
 import { memberBalance, poolBalance } from './Stats';
@@ -428,7 +428,18 @@ export class Store {
         // 出资/转账不属于任何分类：旧数据里被顺手写进去的分类名一律清掉，
         // 否则这些笔会占住分类，删分类时提示「还有 N 笔在用」但收支列表里根本看不到
         const catFixed: string = (kind === 'capital' || kind === 'transfer') ? '' : cat;
-        out.entries.push({ id: id, cents: Math.round(e.cents), cat: catFixed, note: note, ts: e.ts, member: member, kind: kind, toMember: toMember });
+        // 标签必须原样带走：库读回来后会过一遍这里，漏了就等于每次启动都把标签洗掉
+        let tags: string[] = [];
+        const rawTags: string[] | undefined = e.tags;
+        if (rawTags !== undefined && Array.isArray(rawTags)) {
+          for (let k = 0; k < rawTags.length; k++) {
+            const v: string = rawTags[k];
+            if (typeof v === 'string' && v.length > 0 && tags.indexOf(v) < 0) {
+              tags.push(v);
+            }
+          }
+        }
+        out.entries.push({ id: id, cents: Math.round(e.cents), cat: catFixed, note: note, ts: e.ts, member: member, kind: kind, toMember: toMember, tags: tags });
         if (id > maxId) {
           maxId = id;
         }
@@ -869,6 +880,95 @@ export class Store {
     }
     Store.data.entries = left;
     Store.save();
+  }
+
+  /** 当前账目里用过的全部标签，按用得多的在前 */
+  static allTags(): string[] {
+    const count: Map<string, number> = new Map<string, number>();
+    for (let i = 0; i < Store.data.entries.length; i++) {
+      const e: Entry = Store.data.entries[i];
+      const tags: string[] = entryTags(e);
+      for (let j = 0; j < tags.length; j++) {
+        const t: string = tags[j];
+        const old: number = count.get(t) === undefined ? 0 : count.get(t) as number;
+        count.set(t, old + 1);
+      }
+    }
+    const out: string[] = [];
+    count.forEach((v: number, k: string) => {
+      out.push(k);
+    });
+    out.sort((a: string, b: string): number => {
+      const va: number = count.get(a) === undefined ? 0 : count.get(a) as number;
+      const vb: number = count.get(b) === undefined ? 0 : count.get(b) as number;
+      if (vb !== va) {
+        return vb - va;
+      }
+      return a.localeCompare(b);
+    });
+    return out;
+  }
+
+  /** 给一批流水打上同一个标签；已经有这个标签的跳过。返回实际改动的条数 */
+  static tagEntries(ids: number[], tag: string): number {
+    const name: string = tag.trim();
+    if (name.length === 0 || ids.length === 0) {
+      return 0;
+    }
+    const want: Set<number> = new Set<number>();
+    for (let i = 0; i < ids.length; i++) {
+      want.add(ids[i]);
+    }
+    let n: number = 0;
+    for (let i = 0; i < Store.data.entries.length; i++) {
+      const e: Entry = Store.data.entries[i];
+      if (!want.has(e.id)) {
+        continue;
+      }
+      const tags: string[] = entryTags(e);
+      if (tags.indexOf(name) >= 0) {
+        e.tags = tags;
+        continue;
+      }
+      tags.push(name);
+      e.tags = tags;
+      n++;
+    }
+    if (n > 0) {
+      Store.save();
+    }
+    return n;
+  }
+
+  /** 把一批流水上的某个标签去掉。返回实际改动的条数 */
+  static untagEntries(ids: number[], tag: string): number {
+    const name: string = tag.trim();
+    if (name.length === 0 || ids.length === 0) {
+      return 0;
+    }
+    const want: Set<number> = new Set<number>();
+    for (let i = 0; i < ids.length; i++) {
+      want.add(ids[i]);
+    }
+    let n: number = 0;
+    for (let i = 0; i < Store.data.entries.length; i++) {
+      const e: Entry = Store.data.entries[i];
+      if (!want.has(e.id)) {
+        continue;
+      }
+      const tags: string[] = entryTags(e);
+      const at: number = tags.indexOf(name);
+      if (at < 0) {
+        continue;
+      }
+      tags.splice(at, 1);
+      e.tags = tags;
+      n++;
+    }
+    if (n > 0) {
+      Store.save();
+    }
+    return n;
   }
 
   /** 新增分类；重名或空名返回 false */

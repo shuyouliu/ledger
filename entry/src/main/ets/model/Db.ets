@@ -1,7 +1,7 @@
 import { relationalStore } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { Account, AccountLog, Book, Entry, EntryKind, LedgerData, MemberInfo } from './Types';
+import { Account, AccountLog, Book, Entry, entryTags, EntryKind, LedgerData, MemberInfo } from './Types';
 
 /** 数据库文件名，落在应用沙箱的 databases 目录 */
 const DB_NAME: string = 'ledger.db';
@@ -12,10 +12,21 @@ export interface DbSnapshot {
   currentId: string;
 }
 
+/** 一条流水的标签，缺省空数组 */
+function tagsOf(e: Entry): string[] {
+  return entryTags(e);
+}
+
+/** 标签落库的文本形式 */
+function tagsJson(e: Entry): string {
+  return JSON.stringify(tagsOf(e));
+}
+
 /** 一条流水的内容签名，用来判断某条是否需要 update */
 function sigOf(e: Entry): string {
   const to: string = e.toMember === undefined ? '' : e.toMember;
-  return e.cents + '|' + e.cat + '|' + e.note + '|' + e.ts + '|' + e.member + '|' + e.kind + '|' + to;
+  return e.cents + '|' + e.cat + '|' + e.note + '|' + e.ts + '|' + e.member + '|' + e.kind + '|' + to +
+    '|' + tagsJson(e);
 }
 
 /**
@@ -87,8 +98,9 @@ export class Db {
       'book_id TEXT NOT NULL, id INTEGER NOT NULL, cents INTEGER NOT NULL DEFAULT 0, ' +
       'cat TEXT NOT NULL DEFAULT \'\', note TEXT NOT NULL DEFAULT \'\', ts INTEGER NOT NULL DEFAULT 0, ' +
       'member TEXT NOT NULL DEFAULT \'\', kind TEXT NOT NULL DEFAULT \'expense\', ' +
-      'to_member TEXT NOT NULL DEFAULT \'\', PRIMARY KEY (book_id, id))');
+      'to_member TEXT NOT NULL DEFAULT \'\', tags TEXT NOT NULL DEFAULT \'[]\', PRIMARY KEY (book_id, id))');
     st.executeSync('CREATE INDEX IF NOT EXISTS idx_entries_book_ts ON entries (book_id, ts)');
+    Db.migrateEntries(st);
     // 账号：数量少，日志整段 JSON 存一列
     st.executeSync('CREATE TABLE IF NOT EXISTS accounts (' +
       'book_id TEXT NOT NULL, id INTEGER NOT NULL, account TEXT NOT NULL DEFAULT \'\', ' +
@@ -146,6 +158,15 @@ export class Db {
     }
   }
 
+  /** 老库的 entries 补 tags 列；1.0.8 之前建的表没有这一列 */
+  private static migrateEntries(st: relationalStore.RdbStore): void {
+    try {
+      st.executeSync('ALTER TABLE entries ADD COLUMN tags TEXT NOT NULL DEFAULT \'[]\'');
+    } catch (err) {
+      // 列已存在，忽略
+    }
+  }
+
   // ---------- 元信息 ----------
 
   static getMeta(k: string): string {
@@ -182,8 +203,8 @@ export class Db {
   private static insertEntry(st: relationalStore.RdbStore, bookId: string, e: Entry): void {
     const to: string = e.toMember === undefined ? '' : e.toMember;
     st.executeSync('INSERT OR REPLACE INTO entries ' +
-      '(book_id, id, cents, cat, note, ts, member, kind, to_member) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [bookId, e.id, e.cents, e.cat, e.note, e.ts, e.member, e.kind, to]);
+      '(book_id, id, cents, cat, note, ts, member, kind, to_member, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [bookId, e.id, e.cents, e.cat, e.note, e.ts, e.member, e.kind, to, tagsJson(e)]);
   }
 
   private static deleteEntry(st: relationalStore.RdbStore, bookId: string, id: number): void {
@@ -331,7 +352,7 @@ export class Db {
 
   private static readEntries(st: relationalStore.RdbStore, bookId: string): Entry[] {
     const list: Entry[] = [];
-    const rs: relationalStore.ResultSet = st.querySqlSync('SELECT id, cents, cat, note, ts, member, kind, to_member ' +
+    const rs: relationalStore.ResultSet = st.querySqlSync('SELECT id, cents, cat, note, ts, member, kind, to_member, tags ' +
       'FROM entries WHERE book_id = ? ORDER BY ts DESC, id DESC', [bookId]);
     const iId: number = rs.getColumnIndex('id');
     const iCents: number = rs.getColumnIndex('cents');
@@ -341,7 +362,15 @@ export class Db {
     const iMember: number = rs.getColumnIndex('member');
     const iKind: number = rs.getColumnIndex('kind');
     const iTo: number = rs.getColumnIndex('to_member');
+    const iTags: number = rs.getColumnIndex('tags');
     while (rs.goToNextRow()) {
+      let tags: string[] = [];
+      try {
+        const tagsText: string = iTags >= 0 ? rs.getString(iTags) : '[]';
+        tags = JSON.parse(tagsText.length > 0 ? tagsText : '[]') as string[];
+      } catch (err) {
+        tags = [];
+      }
       const e: Entry = {
         id: rs.getLong(iId),
         cents: rs.getLong(iCents),
@@ -350,7 +379,8 @@ export class Db {
         ts: rs.getLong(iTs),
         member: rs.getString(iMember),
         kind: rs.getString(iKind) as EntryKind,
-        toMember: rs.getString(iTo)
+        toMember: rs.getString(iTo),
+        tags: tags
       };
       list.push(e);
     }
