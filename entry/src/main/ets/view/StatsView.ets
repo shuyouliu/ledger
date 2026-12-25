@@ -145,26 +145,6 @@ export struct StatsView {
     return sumByTag(filterScope(this.entries, this.scope), this.month);
   }
 
-  /** 标签汇总里的收入合计（分） */
-  private tagIncome(): number {
-    let v: number = 0;
-    const t: TagSum[] = this.tagSums();
-    for (let i = 0; i < t.length; i++) {
-      v += t[i].income;
-    }
-    return v;
-  }
-
-  /** 标签汇总里的支出合计（分，正数） */
-  private tagExpense(): number {
-    let v: number = 0;
-    const t: TagSum[] = this.tagSums();
-    for (let i = 0; i < t.length; i++) {
-      v += t[i].expense;
-    }
-    return v;
-  }
-
   private sum(): PeriodSum {
     return sumPeriod(this.scoped(), this.month);
   }
@@ -701,13 +681,23 @@ export struct StatsView {
                 .fontSize(FONT_BODY)
                 .fontColor(this.tagFilter === s.tag ? COL_ACCENT : COL_TEXT)
                 .layoutWeight(1)
-              Text(s.expense > 0 ? '支 ' + fmtPlain(s.expense) : '')
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              if (s.income > 0) {
+                Text('+' + fmtPlain(s.income))
+                  .fontSize(FONT_SUB)
+                  .fontColor(COL_INCOME)
+                  .margin({ right: 8 })
+              }
+              if (s.expense > 0) {
+                Text('-' + fmtPlain(s.expense))
+                  .fontSize(FONT_SUB)
+                  .fontColor(COL_EXPENSE)
+                  .margin({ right: 8 })
+              }
+              Text('合计 ' + fmtSigned(s.income - s.expense))
                 .fontSize(FONT_SUB)
-                .fontColor(COL_EXPENSE)
-                .margin({ right: 8 })
-              Text(s.income > 0 ? '收 ' + fmtPlain(s.income) : '')
-                .fontSize(FONT_SUB)
-                .fontColor(COL_INCOME)
+                .fontColor(s.income - s.expense >= 0 ? COL_INCOME : COL_EXPENSE)
                 .margin({ right: 8 })
               Text(s.count.toString() + ' 笔')
                 .fontSize(FONT_SUB)
@@ -723,29 +713,6 @@ export struct StatsView {
             })
           }, (s: TagSum) => 'ts' + s.tag + '-' + s.income.toString() + '-' + s.expense.toString() +
             '-' + s.count.toString() + '-' + (this.tagFilter === s.tag ? '1' : '0'))
-
-          // 合计：收入 - 支出 = 净额；口径同上，多标签的账会重复计入
-          Row() {
-            Text('合计')
-              .fontSize(FONT_BODY)
-              .fontColor(COL_TEXT)
-              .layoutWeight(1)
-            Text('收 ' + fmtPlain(this.tagIncome()))
-              .fontSize(FONT_SUB)
-              .fontColor(COL_INCOME)
-              .margin({ right: 8 })
-            Text('支 ' + fmtPlain(this.tagExpense()))
-              .fontSize(FONT_SUB)
-              .fontColor(COL_EXPENSE)
-              .margin({ right: 8 })
-            Text('净 ' + fmtSigned(this.tagIncome() - this.tagExpense()))
-              .fontSize(FONT_BODY)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.tagIncome() - this.tagExpense() >= 0 ? COL_INCOME : COL_EXPENSE)
-          }
-          .width('100%')
-          .padding({ top: 11, bottom: 11 })
-          .border({ width: { top: 1 }, color: '#EEF0F3' })
         }
         .width('100%')
         .padding({ left: PAD, right: PAD, bottom: 10 })
