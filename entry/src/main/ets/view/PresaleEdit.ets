@@ -1,4 +1,4 @@
-import { fmtIsoDate, parseIsoDate } from '../model/BillFmt';
+import { fmtIsoDate, fmtMoneyGroup, parseIsoDate } from '../model/BillFmt';
 import { PresaleDb } from '../model/PresaleDb';
 import { Presale, PresaleItem, PresaleState, emptyItem } from '../model/PresaleTypes';
 import {
@@ -13,6 +13,10 @@ interface Draft {
   amountText: string;
   seq: number;
   state: PresaleState;
+  /** 已收金额（分），部分收款时小于应收 */
+  paid: number;
+  /** 这期收到的流水 id 列表 */
+  entryList: number[];
   entryId: number;
 }
 
@@ -52,6 +56,8 @@ export struct PresaleEdit {
             amountText: PresaleEdit.centsToText(it.cents),
             seq: it.seq,
             state: it.state,
+            paid: it.paid,
+            entryList: it.entryList,
             entryId: it.entryId
           });
         }
@@ -68,7 +74,10 @@ export struct PresaleEdit {
   }
 
   private fresh(seq: number, ts: number): Draft {
-    return { key: this.keySeq++, dueText: fmtIsoDate(ts), amountText: '', seq: seq, state: 'pending', entryId: 0 };
+    return {
+      key: this.keySeq++, dueText: fmtIsoDate(ts), amountText: '', seq: seq,
+      state: 'pending', paid: 0, entryList: [], entryId: 0
+    };
   }
 
   /** 往后 n 个月的今天，取当月 1 号再加，避免 31 号溢出 */
@@ -166,8 +175,8 @@ export struct PresaleEdit {
       return;
     }
     const old: Draft = this.items[i];
-    if (old.state === 'received') {
-      this.err = '这一期已收过，先到列表里改成待收再删';
+    if (old.paid > 0) {
+      this.err = '这一期已经收过钱，先到列表里改成待收再删';
       return;
     }
     const out: Draft[] = [];
@@ -204,7 +213,10 @@ export struct PresaleEdit {
         }
       }
       // 带上原来的期号，保存时按它对回已收/作废状态
-      list.push({ seq: d.seq, due: due, cents: cents, state: d.state, entryId: d.entryId });
+      list.push({
+        seq: d.seq, due: due, cents: cents, state: d.state,
+        paid: d.paid > cents ? cents : d.paid, entryList: d.entryList, entryId: d.entryId
+      });
     }
     let zero: boolean = true;
     for (let i = 0; i < list.length; i++) {
@@ -284,7 +296,7 @@ export struct PresaleEdit {
           })
         Text('删')
           .fontSize(FONT_SUB)
-          .fontColor(d.state === 'received' ? COL_SUB : COL_WARN)
+          .fontColor(d.paid > 0 ? COL_SUB : COL_WARN)
           .padding({ left: 4, right: 2, top: 8, bottom: 8 })
           .onClick(() => {
             this.removeItem(idx);
@@ -322,9 +334,10 @@ export struct PresaleEdit {
           })
         Blank()
         if (d.state !== 'pending') {
-          Text(d.state === 'received' ? '已收' : '作废')
+          Text(d.state === 'received' ? '已收' : (d.state === 'partial'
+            ? ('部分收 ¥' + fmtMoneyGroup(d.paid)) : '作废'))
             .fontSize(FONT_SUB - 1)
-            .fontColor(d.state === 'received' ? COL_INCOME : COL_SUB)
+            .fontColor(d.state === 'void' ? COL_SUB : COL_INCOME)
         }
       }
       .width('100%')
@@ -421,7 +434,7 @@ export struct PresaleEdit {
               .textAlign(TextAlign.Center)
           }
 
-          Text('标记「已收」会自动记一笔收入，进余额和统计；撤销已收会把那笔收入删掉。')
+          Text('列表里点「收款」会自动记一笔收入，进余额和统计；收不满就是部分收款，余额继续挂在这期。')
             .fontSize(FONT_SUB - 1)
             .fontColor(COL_SUB)
             .width('100%')

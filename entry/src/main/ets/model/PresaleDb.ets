@@ -68,11 +68,12 @@ export class PresaleDb {
         return out;
       }
       const rs2: relationalStore.ResultSet = st.querySqlSync(
-        'SELECT presale_id, due, cents, state FROM presale_items ORDER BY presale_id DESC, seq ASC', []);
+        'SELECT presale_id, due, cents, state, paid FROM presale_items ORDER BY presale_id DESC, seq ASC', []);
       const iPre: number = rs2.getColumnIndex('presale_id');
       const iDue: number = rs2.getColumnIndex('due');
       const iCents: number = rs2.getColumnIndex('cents');
       const iState: number = rs2.getColumnIndex('state');
+      const iPaid: number = rs2.getColumnIndex('paid');
       while (rs2.goToNextRow()) {
         const pid: number = rs2.getLong(iPre);
         const s: PresaleSummary | undefined = head.get(pid);
@@ -88,6 +89,19 @@ export class PresaleDb {
         s.total += cents;
         if (state === 'received') {
           s.received += cents;
+        } else if (state === 'partial') {
+          // 部分收款：已收部分进已收，剩下的还挂在待收
+          const paid: number = rs2.getLong(iPaid);
+          const real: number = paid > cents ? cents : (paid > 0 ? paid : 0);
+          s.received += real;
+          if (real < cents) {
+            s.pending += cents - real;
+            s.pendingCount++;
+            const due: number = rs2.getLong(iDue);
+            if (s.nextDue === 0 || due < s.nextDue) {
+              s.nextDue = due;
+            }
+          }
         } else {
           s.pending += cents;
           s.pendingCount++;
@@ -141,18 +155,23 @@ export class PresaleDb {
     }
     try {
       const rs: relationalStore.ResultSet = st.querySqlSync(
-        'SELECT seq, due, cents, state, entry_id FROM presale_items WHERE presale_id = ? ORDER BY seq ASC', [id]);
+        'SELECT seq, due, cents, state, entry_id, paid, entry_list FROM presale_items WHERE presale_id = ? ORDER BY seq ASC',
+        [id]);
       const iSeq: number = rs.getColumnIndex('seq');
       const iDue: number = rs.getColumnIndex('due');
       const iCents: number = rs.getColumnIndex('cents');
       const iState: number = rs.getColumnIndex('state');
       const iEntry: number = rs.getColumnIndex('entry_id');
+      const iPaid: number = rs.getColumnIndex('paid');
+      const iList: number = rs.getColumnIndex('entry_list');
       while (rs.goToNextRow()) {
         out.push({
           seq: rs.getLong(iSeq),
           due: rs.getLong(iDue),
           cents: rs.getLong(iCents),
           state: rs.getString(iState) as PresaleState,
+          paid: rs.getLong(iPaid),
+          entryList: PresaleDb.parseEntryList(rs.getString(iList)),
           entryId: rs.getLong(iEntry)
         });
       }
@@ -219,9 +238,15 @@ export class PresaleDb {
         const it: PresaleItem = items[i];
         const prev: PresaleItem | undefined = keep.get(it.seq);
         if (prev === undefined || prev.state === 'pending') {
-          merged.push({ seq: i + 1, due: it.due, cents: it.cents, state: 'pending', entryId: 0 });
+          merged.push({ seq: i + 1, due: it.due, cents: it.cents, state: 'pending', paid: 0, entryList: [], entryId: 0 });
         } else {
-          merged.push({ seq: i + 1, due: it.due, cents: it.cents, state: prev.state, entryId: prev.entryId });
+          // 已收/部分收的期改了金额时，已收不能超过应收
+          const paid: number = prev.paid > it.cents ? it.cents : prev.paid;
+          const state: PresaleState = prev.state === 'partial' && paid >= it.cents ? 'received' : prev.state;
+          merged.push({
+            seq: i + 1, due: it.due, cents: it.cents, state: state,
+            paid: paid, entryList: prev.entryList, entryId: prev.entryId
+          });
         }
       }
       st.beginTransaction();
@@ -259,6 +284,75 @@ export class PresaleDb {
     }
   }
 
+  /**
+   * 收一笔钱：把这期累加已收金额，并记下新流水的 id。
+   *
+   * 收满 → 已收；没收满 → 部分收，剩下的继续挂在这期等着。
+   * 期号、日期都不动，客户的单子不会因为少收了几百块就变成多一期。
+   */
+  static addPayment(presaleId: number, seq: number, addCents: number, entryId: number): boolean {
+    const st: relationalStore.RdbStore | null = Db.raw();
+    if (st === null) {
+      return false;
+    }
+    try {
+      const rs: relationalStore.ResultSet = st.querySqlSync(
+        'SELECT cents, state, paid, entry_list FROM presale_items WHERE presale_id = ? AND seq = ?', [presaleId, seq]);
+      if (!rs.goToNextRow()) {
+        rs.close();
+        return false;
+      }
+      const cents: number = rs.getLong(rs.getColumnIndex('cents'));
+      const state: string = rs.getString(rs.getColumnIndex('state'));
+      const paidOld: number = rs.getLong(rs.getColumnIndex('paid'));
+      const listOld: number[] = PresaleDb.parseEntryList(rs.getString(rs.getColumnIndex('entry_list')));
+      rs.close();
+      if (state === 'void') {
+        return false;
+      }
+      let paid: number = paidOld + addCents;
+      if (paid > cents) {
+        paid = cents;
+      }
+      const next: string = paid >= cents ? 'received' : 'partial';
+      if (addCents > 0) {
+        listOld.push(entryId);
+      }
+      st.beginTransaction();
+      st.executeSync(
+        'UPDATE presale_items SET state = ?, paid = ?, entry_id = ?, entry_list = ? WHERE presale_id = ? AND seq = ?',
+        [next, paid, entryId, JSON.stringify(listOld), presaleId, seq]);
+      st.executeSync('UPDATE presales SET updated = ? WHERE id = ?', [Date.now(), presaleId]);
+      st.commit();
+      return true;
+    } catch (err) {
+      try {
+        st.rollBack();
+      } catch (e) {
+      }
+      hilog.error(0x0000, 'PresaleDb', 'addPayment failed');
+      return false;
+    }
+  }
+
+  /** 把这期退回待收：已收金额清零，流水 id 清空（流水本身由界面层先删） */
+  static resetItem(presaleId: number, seq: number): boolean {
+    const st: relationalStore.RdbStore | null = Db.raw();
+    if (st === null) {
+      return false;
+    }
+    try {
+      st.executeSync(
+        'UPDATE presale_items SET state = \'pending\', paid = 0, entry_id = 0, entry_list = \'[]\' ' +
+        'WHERE presale_id = ? AND seq = ?', [presaleId, seq]);
+      st.executeSync('UPDATE presales SET updated = ? WHERE id = ?', [Date.now(), presaleId]);
+      return true;
+    } catch (err) {
+      hilog.error(0x0000, 'PresaleDb', 'resetItem failed');
+      return false;
+    }
+  }
+
   static remove(id: number): boolean {
     const st: relationalStore.RdbStore | null = Db.raw();
     if (st === null) {
@@ -284,9 +378,22 @@ export class PresaleDb {
     for (let i = 0; i < items.length; i++) {
       const it: PresaleItem = items[i];
       st.executeSync(
-        'INSERT OR REPLACE INTO presale_items (presale_id, seq, due, cents, state, entry_id) ' +
-        'VALUES (?, ?, ?, ?, ?, ?)',
-        [id, i + 1, it.due, it.cents, it.state, it.entryId]);
+        'INSERT OR REPLACE INTO presale_items (presale_id, seq, due, cents, state, entry_id, paid, entry_list) ' +
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [id, i + 1, it.due, it.cents, it.state, it.entryId, it.paid, JSON.stringify(it.entryList)]);
+    }
+  }
+
+  /** entry_list 是 JSON 数组文本，坏了就当空 */
+  private static parseEntryList(text: string): number[] {
+    try {
+      if (text === undefined || text === null || text.length === 0) {
+        return [];
+      }
+      const arr: number[] = JSON.parse(text) as number[];
+      return arr === undefined || arr === null ? [] : arr;
+    } catch (err) {
+      return [];
     }
   }
 }

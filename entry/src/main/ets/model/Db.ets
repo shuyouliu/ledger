@@ -166,13 +166,35 @@ export class Db {
       'id INTEGER PRIMARY KEY AUTOINCREMENT, customer TEXT NOT NULL DEFAULT \'\', ' +
       'note TEXT NOT NULL DEFAULT \'\', member TEXT NOT NULL DEFAULT \'\', ' +
       'created INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL DEFAULT 0)');
-    // 每期：state 为 pending 待收 / received 已收 / void 作废；
-    // 已收时 entry_id 指向自动生成的那条收入流水，撤销时按它删回去
+    // 每期：state 为 pending 待收 / partial 部分收 / received 已收 / void 作废；
+    // paid 是已收金额（部分收款时小于应收），entry_list 存这期所有收入流水 id，撤销时逐条删回去
     st.executeSync('CREATE TABLE IF NOT EXISTS presale_items (' +
       'presale_id INTEGER NOT NULL, seq INTEGER NOT NULL DEFAULT 1, ' +
       'due INTEGER NOT NULL DEFAULT 0, cents INTEGER NOT NULL DEFAULT 0, ' +
       'state TEXT NOT NULL DEFAULT \'pending\', entry_id INTEGER NOT NULL DEFAULT 0, ' +
+      'paid INTEGER NOT NULL DEFAULT 0, entry_list TEXT NOT NULL DEFAULT \'[]\', ' +
       'PRIMARY KEY (presale_id, seq))');
+    Db.migratePresaleItems(st);
+  }
+
+  /** 老库的 presale_items 补「已收金额」「流水列表」两列；1.0.9 之前建的表没有 */
+  private static migratePresaleItems(st: relationalStore.RdbStore): void {
+    try {
+      st.executeSync('ALTER TABLE presale_items ADD COLUMN paid INTEGER NOT NULL DEFAULT 0');
+    } catch (err) {
+      // 列已存在，忽略
+    }
+    try {
+      st.executeSync('ALTER TABLE presale_items ADD COLUMN entry_list TEXT NOT NULL DEFAULT \'[]\'');
+    } catch (err) {
+      // 列已存在，忽略
+    }
+    // 老数据里已收的期没填 paid，按应收补齐，避免汇总时算成 0
+    try {
+      st.executeSync('UPDATE presale_items SET paid = cents WHERE state = \'received\' AND paid = 0');
+    } catch (err) {
+      // 补不动就算了，不影响新数据
+    }
   }
 
   /** 老库补列：CREATE TABLE IF NOT EXISTS 不会给已有表加字段，这里逐列补一次，已存在就跳过 */
