@@ -1,6 +1,7 @@
 import { Store } from '../model/Store';
+import { pasteboard, BusinessError } from '@kit.BasicServicesKit';
 import { Entry, entryTags, EntryKind, Member, MemberInfo, PeriodSum, SCOPE_ALL, ViewScope } from '../model/Types';
-import { fmtDayLabel, fmtSigned, fmtTime, parseInput, fmtPlain, monthKey } from '../model/Fmt';
+import { fmtDay, fmtDayLabel, fmtSigned, fmtTime, parseInput, fmtPlain, monthKey } from '../model/Fmt';
 import {
   entriesOfMonth, sumPeriod, filterScopeList, capitalTotal,
   memberBalance, poolBalance, openingMember, openingPool
@@ -53,6 +54,10 @@ export struct HomeView {
   @State tagInput: string = '';
   /** 勾选模式里已选中的流水 id */
   @State picked: number[] = [];
+  /** 小计模式：勾几条算合计并复制出去，不改任何数据 */
+  @State sumMode: boolean = false;
+  /** 小计操作条下面的提示（复制成功等） */
+  @State sumHint: string = '';
   onEdit: (e: Entry) => void = () => {
   };
   /** 本地账目变更后通知父级刷新数据版本号 */
@@ -344,6 +349,86 @@ export struct HomeView {
     return s;
   }
 
+  // ---------- 小计 ----------
+
+  /** 打标签和小计共用同一套勾选：任一个开着都算在勾选模式 */
+  private isPicking(): boolean {
+    return this.tagName.length > 0 || this.sumMode;
+  }
+
+  /** 勾中的账，按时间正序，复制出来就是先后顺序 */
+  private pickedEntries(): Entry[] {
+    const out: Entry[] = [];
+    for (let i = 0; i < this.entries.length; i++) {
+      if (this.picked.indexOf(this.entries[i].id) >= 0) {
+        out.push(this.entries[i]);
+      }
+    }
+    out.sort((a: Entry, b: Entry) => a.ts - b.ts);
+    return out;
+  }
+
+  /** 勾中金额的合计，符号与列表里显示的一致（转入视角看成收到） */
+  private pickedSum(): number {
+    const list: Entry[] = this.pickedEntries();
+    let s: number = 0;
+    for (let i = 0; i < list.length; i++) {
+      s += this.rowCents(list[i]);
+    }
+    return s;
+  }
+
+  private startSum(): void {
+    this.tagName = '';
+    this.tagPanel = false;
+    this.sumMode = true;
+    this.picked = [];
+    this.sumHint = '';
+  }
+
+  private cancelSum(): void {
+    this.sumMode = false;
+    this.picked = [];
+    this.sumHint = '';
+  }
+
+  /** 复制出去的文本：一行一笔，末行合计 */
+  private sumText(): string {
+    const list: Entry[] = this.pickedEntries();
+    let s: string = '小计 · ' + (this.range === 'month' ? this.currentMonth() : '全部') +
+      ' · ' + list.length.toString() + ' 笔\n';
+    for (let i = 0; i < list.length; i++) {
+      const e: Entry = list[i];
+      s += fmtDay(e.ts) + ' ' + fmtTime(e.ts) + ' ' + this.kindLabel(e.kind);
+      if (e.cat.length > 0) {
+        s += ' ' + e.cat;
+      }
+      if (e.note.length > 0) {
+        s += ' ' + e.note;
+      }
+      if (this.tagText(e).length > 0) {
+        s += ' ' + this.tagText(e);
+      }
+      s += ' ' + fmtSigned(this.rowCents(e)) + '\n';
+    }
+    s += '合计 ' + fmtSigned(this.pickedSum());
+    return s;
+  }
+
+  private copySum(): void {
+    if (this.picked.length === 0) {
+      this.sumHint = '先勾几条再复制';
+      return;
+    }
+    const data: pasteboard.PasteData =
+      pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.sumText());
+    pasteboard.getSystemPasteboard().setData(data).then(() => {
+      this.sumHint = '已复制 ' + this.picked.length.toString() + ' 笔，合计 ' + fmtSigned(this.pickedSum());
+    }).catch((err: BusinessError) => {
+      this.sumHint = '复制失败：' + err.message;
+    });
+  }
+
   private kindLabel(k: EntryKind): string {
     if (k === 'income') {
       return '收入';
@@ -503,8 +588,8 @@ export struct HomeView {
   @Builder
   DeleteBtn(e: Entry) {
     // 结转记录是归档留下的基数，删掉余额就对不上了，不给删除入口
-    // 勾选打标签期间也不给左滑删除，避免误删
-    if (e.kind !== 'opening' && this.tagName.length === 0) {
+    // 勾选（打标签 / 小计）期间也不给左滑删除，避免误删
+    if (e.kind !== 'opening' && !this.isPicking()) {
       Button('删除')
         .type(ButtonType.Normal)
         .fontSize(FONT_BODY)
@@ -700,39 +785,69 @@ export struct HomeView {
       .borderRadius(RADIUS)
       .margin({ left: PAD, right: PAD, top: 10 })
 
-      // ---- 明细范围切换；勾选模式下整行换成操作条 ----
-      if (this.tagName.length > 0) {
-        Row() {
-          Text('打「' + this.tagName + '」· 已选 ' + this.picked.length.toString() + ' 条')
-            .fontSize(FONT_SUB)
-            .fontColor(COL_TEXT)
-            .layoutWeight(1)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-          Text('全选')
-            .fontSize(FONT_SUB)
-            .fontColor(COL_ACCENT)
-            .padding({ left: 8, right: 8, top: 6, bottom: 6 })
-            .onClick(() => {
-              this.pickAllVisible();
-            })
-          Text('确定')
-            .fontSize(FONT_SUB)
-            .fontColor(this.picked.length > 0 ? Color.White : COL_SUB)
-            .backgroundColor(this.picked.length > 0 ? COL_ACCENT : '#EDEFF2')
-            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-            .borderRadius(12)
-            .margin({ left: 4 })
-            .onClick(() => {
-              this.applyTag();
-            })
-          Text('取消')
-            .fontSize(FONT_SUB)
-            .fontColor(COL_SUB)
-            .padding({ left: 10, right: 2, top: 6, bottom: 6 })
-            .onClick(() => {
-              this.cancelTag();
-            })
+      // ---- 明细范围切换；勾选模式（打标签 / 小计）下整行换成操作条 ----
+      if (this.isPicking()) {
+        Column() {
+          Row() {
+            Text(this.tagName.length > 0
+              ? ('打「' + this.tagName + '」· 已选 ' + this.picked.length.toString() + ' 条')
+              : ('已选 ' + this.picked.length.toString() + ' 条 · 合计 ' + fmtSigned(this.pickedSum())))
+              .fontSize(FONT_SUB)
+              .fontColor(COL_TEXT)
+              .layoutWeight(1)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text('全选')
+              .fontSize(FONT_SUB)
+              .fontColor(COL_ACCENT)
+              .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+              .onClick(() => {
+                this.pickAllVisible();
+              })
+            if (this.tagName.length > 0) {
+              Text('确定')
+                .fontSize(FONT_SUB)
+                .fontColor(this.picked.length > 0 ? Color.White : COL_SUB)
+                .backgroundColor(this.picked.length > 0 ? COL_ACCENT : '#EDEFF2')
+                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                .borderRadius(12)
+                .margin({ left: 4 })
+                .onClick(() => {
+                  this.applyTag();
+                })
+            } else {
+              Text('复制')
+                .fontSize(FONT_SUB)
+                .fontColor(this.picked.length > 0 ? Color.White : COL_SUB)
+                .backgroundColor(this.picked.length > 0 ? COL_ACCENT : '#EDEFF2')
+                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                .borderRadius(12)
+                .margin({ left: 4 })
+                .onClick(() => {
+                  this.copySum();
+                })
+            }
+            Text('取消')
+              .fontSize(FONT_SUB)
+              .fontColor(COL_SUB)
+              .padding({ left: 10, right: 2, top: 6, bottom: 6 })
+              .onClick(() => {
+                if (this.tagName.length > 0) {
+                  this.cancelTag();
+                } else {
+                  this.cancelSum();
+                }
+              })
+          }
+          .width('100%')
+
+          if (this.sumHint.length > 0) {
+            Text(this.sumHint)
+              .fontSize(FONT_SUB - 1)
+              .fontColor(COL_INCOME)
+              .width('100%')
+              .margin({ top: 2 })
+          }
         }
         .width('100%')
         .padding({ left: PAD + 2, right: PAD + 2, top: 4, bottom: 6 })
@@ -750,7 +865,20 @@ export struct HomeView {
             .margin({ right: 8 })
             .onClick(() => {
               this.tagInput = '';
+              // 从别的勾选模式切过来，先清掉上次的勾选
+              this.sumMode = false;
+              this.picked = [];
+              this.sumHint = '';
               this.tagPanel = true;
+            })
+
+          Text('小计')
+            .fontSize(FONT_SUB)
+            .fontColor(COL_ACCENT)
+            .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+            .margin({ right: 8 })
+            .onClick(() => {
+              this.startSum();
             })
 
           Row() {
@@ -795,7 +923,7 @@ export struct HomeView {
           } else {
             ListItem() {
               Row() {
-                if (this.tagName.length > 0) {
+                if (this.isPicking()) {
                   this.PickBox(row.entry)
                 }
                 Column() {
@@ -854,7 +982,7 @@ export struct HomeView {
               .borderRadius(RADIUS)
               .onClick(() => {
                 // 勾选模式下行点击只切选中，不打开编辑
-                if (this.tagName.length > 0) {
+                if (this.isPicking()) {
                   this.togglePick(row.entry);
                   return;
                 }
