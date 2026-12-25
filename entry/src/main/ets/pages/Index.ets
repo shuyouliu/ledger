@@ -174,6 +174,8 @@ struct Index {
         .barHeight(50)
         .onChange((i: number) => {
           this.tab = i;
+          // 切页时统一刷一次数据：回收站条数、余额等跨页状态跟着更新
+          this.dataTick++;
         })
         .layoutWeight(1)
       }

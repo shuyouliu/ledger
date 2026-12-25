@@ -59,7 +59,14 @@ export struct HomeView {
   /** 小计操作条下面的提示（复制成功等） */
   @State sumHint: string = '';
   // 顶部统计与行内时间/标签共用一个展开开关，平时收起省空间
+  /** 顶部统计默认收起，点箭头才展开 */
   @State expanded: boolean = false;
+  /** 删除后的撤销条：显示 5 秒 */
+  @State undoShow: boolean = false;
+  @State undoDesc: string = '';
+  @State undoId: number = 0;
+  /** 撤销条自动隐藏的计时器 */
+  private undoTimer: number = -1;
   onEdit: (e: Entry) => void = () => {
   };
   /** 本地账目变更后通知父级刷新数据版本号 */
@@ -249,10 +256,69 @@ export struct HomeView {
     this.hint = '';
   }
 
-  private removeEntry(e: Entry): void {
-    Store.remove(e.id);
-    this.entries = Store.all().slice();
-    this.onDataChanged();
+  /** 一条流水的简短描述，用于删前确认和撤销条 */
+  private entryDesc(e: Entry): string {
+    const what: string = e.note.length > 0 ? e.note : e.cat;
+    const kindWord: string = e.kind === 'transfer' ? '转账' : (e.kind === 'capital' ? '出资' : '');
+    const head: string = kindWord.length > 0 ? (kindWord + ' ' + fmtSigned(e.cents)) : fmtSigned(e.cents);
+    return fmtDay(e.ts) + ' ' + what + ' ' + head;
+  }
+
+  /** 左滑删除：先问一次，确认后才真删 */
+  private askDelete(e: Entry): void {
+    AlertDialog.show({
+      title: '删除这条账单？',
+      message: this.entryDesc(e) + '\n\n删掉后余额会跟着变。7 天内在「维护 → 最近删除」还能找回。',
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      primaryButton: {
+        value: '取消',
+        action: () => {
+        }
+      },
+      secondaryButton: {
+        value: '删除',
+        fontColor: COL_EXPENSE,
+        action: () => {
+          this.doDelete(e);
+        }
+      }
+    });
+  }
+
+  private doDelete(e: Entry): void {
+    const desc: string = this.entryDesc(e);
+    if (Store.removeToTrash(e.id)) {
+      this.entries = Store.all().slice();
+      this.onDataChanged();
+      this.showUndo(e.id, desc);
+    }
+  }
+
+  /** 删除后底部给 8 秒撤销，过期自动消失（仍可从维护页找回） */
+  private showUndo(id: number, desc: string): void {
+    this.undoId = id;
+    this.undoDesc = desc;
+    this.undoShow = true;
+    if (this.undoTimer >= 0) {
+      clearTimeout(this.undoTimer);
+    }
+    this.undoTimer = setTimeout(() => {
+      this.undoShow = false;
+      this.undoTimer = -1;
+    }, 8000);
+  }
+
+  private undoDelete(): void {
+    if (Store.restoreTrash(this.undoId)) {
+      this.entries = Store.all().slice();
+      this.onDataChanged();
+    }
+    this.undoShow = false;
+    if (this.undoTimer >= 0) {
+      clearTimeout(this.undoTimer);
+      this.undoTimer = -1;
+    }
   }
 
   // ---------- 标签 ----------
@@ -594,7 +660,7 @@ export struct HomeView {
         .height('100%')
         .width(76)
         .onClick(() => {
-          this.removeEntry(e);
+          this.askDelete(e);
         })
     }
   }
@@ -1124,6 +1190,39 @@ export struct HomeView {
         .width('100%')
         .height('100%')
         .backgroundColor('#55000000')
+      }
+
+      // ---- 删除后的撤销条 ----
+      if (this.undoShow) {
+        Row() {
+          Text('已删除')
+            .fontSize(FONT_SUB)
+            .fontColor('#FFFFFF')
+          Text(this.undoDesc)
+            .fontSize(FONT_SUB)
+            .fontColor('#D8DCE1')
+            .layoutWeight(1)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .margin({ left: 8 })
+          Text('撤销')
+            .fontSize(FONT_BODY)
+            .fontColor('#7FD3A0')
+            .fontWeight(FontWeight.Medium)
+            .height(40)
+            .padding({ left: 18, right: 18 })
+            .borderRadius(10)
+            .backgroundColor('#4A525B')
+            .textAlign(TextAlign.Center)
+            .onClick(() => {
+              this.undoDelete();
+            })
+        }
+        .width('92%')
+        .padding({ left: 16, right: 10, top: 14, bottom: 14 })
+        .backgroundColor('#383F47')
+        .borderRadius(14)
+        .margin({ bottom: 22 })
       }
     }
     .width('100%')

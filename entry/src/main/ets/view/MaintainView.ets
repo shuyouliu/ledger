@@ -1,9 +1,9 @@
-import { Store, ArchiveResult } from '../model/Store';
+import { Store, ArchiveResult, TrashItem } from '../model/Store';
 import { Db } from '../model/Db';
 import { BookInfo, Entry, MemberInfo, ViewScope } from '../model/Types';
 import { BillTpls } from '../model/BillTpl';
 import { capitalOf, memberBalance } from '../model/Stats';
-import { fmtPlain } from '../model/Fmt';
+import { fmtPlain, fmtDay, fmtSigned, fmtDateTime } from '../model/Fmt';
 import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { common } from '@kit.AbilityKit';
@@ -25,7 +25,7 @@ export struct MaintainView {
   @Link members: MemberInfo[];
   @Prop scope: ViewScope = '';
   /** 数据版本号：父级数据变化后自增，触发本页重算 */
-  @Prop dataTick: number = 0;
+  @Prop @Watch('onTick') dataTick: number = 0;
   onScope: (v: ViewScope) => void = () => {
   };
   onManageCats: () => void = () => {
@@ -49,10 +49,19 @@ export struct MaintainView {
   @State pendingRemove: string = '';
   /** 当前单据版式模板名，导入后就地显示 */
   @State tplName: string = '';
+  /** 最近删除是否展开；trashTick 变化时列表重画 */
+  @State trashOpen: boolean = false;
+  @State trashTick: number = 0;
+  @State trashCount: number = 0;
 
   aboutToAppear(): void {
     this.refreshBooks();
     this.refreshTpl();
+    this.trashCount = Store.trashCount();
+  }
+
+  private onTick(): void {
+    this.trashCount = Store.trashCount();
   }
 
   private refreshTpl(): void {
@@ -247,6 +256,52 @@ export struct MaintainView {
     this.refreshBooks();
     this.refresh();
     this.toast = '已删除账目「' + b.name + '」';
+  }
+
+  // ---- 最近删除 ----
+
+  /** 回收站一行的说明：日期 备注 金额 */
+  private trashDesc(t: TrashItem): string {
+    const e: Entry = t.entry;
+    const what: string = e.note.length > 0 ? e.note : e.cat;
+    return fmtDay(e.ts) + ' ' + what + ' ' + fmtSigned(e.cents);
+  }
+
+  private restoreTrashAt(i: number): void {
+    if (Store.restoreTrashAt(i)) {
+      this.refresh();
+      this.onDataChanged();
+      this.toast = '已恢复 1 条账单';
+    } else {
+      this.toast = '恢复失败：这条所在的账目已经不存在';
+    }
+    this.trashTick++;
+    this.trashCount = Store.trashCount();
+  }
+
+  private dropTrashAt(i: number): void {
+    Store.dropTrashAt(i);
+    this.trashTick++;
+    this.trashCount = Store.trashCount();
+  }
+
+  private clearTrashAll(): void {
+    promptAction.showDialog({
+      title: '清空最近删除？',
+      message: '回收站里的账单会被彻底删掉，之后无法恢复。',
+      buttons: [
+        { text: '取消', color: COL_SUB },
+        { text: '彻底清空', color: COL_EXPENSE }
+      ]
+    }).then((res: promptAction.ShowDialogSuccessResponse) => {
+      if (res.index === 1) {
+        Store.clearTrash();
+        this.trashTick++;
+        this.trashCount = Store.trashCount();
+        this.toast = '回收站已清空';
+      }
+    }).catch((err: BusinessError) => {
+    });
   }
 
   // ---- 备份 / 导入 ----
@@ -507,6 +562,112 @@ export struct MaintainView {
     .borderRadius(RADIUS)
     .margin({ bottom: 10 })
     .onClick(action)
+  }
+
+  /** 最近删除入口行：直接读 @State，恢复后标题即时更新 */
+  @Builder
+  TrashRow() {
+    Row() {
+      Column() {
+        Text(this.trashOpen
+          ? '收起最近删除'
+          : ('最近删除' + (this.trashCount > 0 ? '（' + this.trashCount.toString() + ' 条可恢复）' : '（空）')))
+          .fontSize(FONT_BODY)
+          .fontColor(COL_TEXT)
+        Text('删掉的账单在这里留 7 天，可随时恢复；超过 7 天自动清掉')
+          .fontSize(FONT_SUB)
+          .fontColor(COL_SUB)
+          .margin({ top: 3 })
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+
+      Text('›')
+        .fontSize(18)
+        .fontColor(COL_SUB)
+    }
+    .width('100%')
+    .padding({ left: 14, right: 14, top: 14, bottom: 14 })
+    .backgroundColor(COL_CARD)
+    .borderRadius(RADIUS)
+    .margin({ bottom: 10 })
+    .onClick(() => {
+      this.trashOpen = !this.trashOpen;
+      this.trashTick++;
+      this.trashCount = Store.trashCount();
+    })
+  }
+
+  /** 最近删除的账单列表：留 7 天，可逐条恢复 */
+  @Builder
+  TrashList() {
+    Column() {
+      if (this.trashCount === 0) {
+        Text('没有可恢复的账单')
+          .fontSize(FONT_SUB)
+          .fontColor(COL_SUB)
+          .width('100%')
+          .padding({ top: 4, bottom: 4 })
+      } else {
+        ForEach(Store.trashList(), (t: TrashItem, i: number) => {
+          Row() {
+            Column() {
+              Text(this.trashDesc(t))
+                .fontSize(FONT_BODY)
+                .fontColor(COL_TEXT)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text(t.bookName + ' · 删除于 ' + fmtDateTime(t.deletedAt))
+                .fontSize(FONT_SUB)
+                .fontColor(COL_SUB)
+                .margin({ top: 3 })
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+
+            Text('恢复')
+              .fontSize(FONT_SUB)
+              .fontColor(COL_ACCENT)
+              .backgroundColor(COL_ACCENT_BG)
+              .height(38)
+              .padding({ left: 16, right: 16 })
+              .borderRadius(12)
+              .textAlign(TextAlign.Center)
+              .onClick(() => {
+                this.restoreTrashAt(i);
+              })
+            Text('彻底删')
+              .fontSize(FONT_SUB)
+              .fontColor(COL_EXPENSE)
+              .height(38)
+              .padding({ left: 12, right: 12 })
+              .textAlign(TextAlign.Center)
+              .margin({ left: 4 })
+              .onClick(() => {
+                this.dropTrashAt(i);
+              })
+          }
+          .width('100%')
+          .padding({ top: 10, bottom: 10 })
+          .border({ width: { bottom: 0.5 }, color: COL_LINE })
+        }, (t: TrashItem, i: number) => 'trash-' + this.trashTick.toString() + '-' + i.toString())
+
+        Text('清空回收站')
+          .fontSize(FONT_SUB)
+          .fontColor(COL_EXPENSE)
+          .width('100%')
+          .textAlign(TextAlign.Center)
+          .padding({ top: 12, bottom: 2 })
+          .onClick(() => {
+            this.clearTrashAll();
+          })
+      }
+    }
+    .width('100%')
+    .padding({ left: 14, right: 14, top: 6, bottom: 10 })
+    .backgroundColor(COL_CARD)
+    .borderRadius(RADIUS)
+    .margin({ bottom: 10 })
   }
 
   /** 版式行：直接读 @State，导入后马上能看到新名字 */
@@ -854,6 +1015,10 @@ export struct MaintainView {
           this.ActionRow('从 .db 文件恢复数据库', '选整库备份文件还原，含单据、预收和店铺信息；换机或重装后用', () => {
             this.confirmRestoreDb();
           }, false)
+          this.TrashRow()
+          if (this.trashOpen) {
+            this.TrashList()
+          }
           this.ActionRow('清空全部数据', '删除全部账目、合伙人和账号密码，换手机前用', () => {
             this.confirmClearAll();
           }, true)

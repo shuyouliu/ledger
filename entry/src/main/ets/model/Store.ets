@@ -18,12 +18,36 @@ export interface ArchiveResult {
   bookName: string;  // 归档账目名称，失败时为空
 }
 
+/**
+ * 回收站里的一条：被删的流水属于哪本账目、原样是什么、什么时候删的。
+ * 恢复时按新 id 落回原账目，避免和后来的流水撞号。
+ */
+export interface TrashItem {
+  bookId: string;
+  bookName: string;
+  entry: Entry;
+  deletedAt: number;
+}
+
+/** 回收站文件格式 */
+interface TrashFile {
+  version: number;
+  items: TrashItem[];
+}
+
 /** 首次启动时预置的分类，之后在「分类」面板里自己增删改 */
 const DEFAULT_CATS: string[] = ['餐饮', '交通', '购物', '居住', '医疗', '娱乐', '工资', '奖金', '其他'];
 
 /** 多账本主文件：所有账目、账号、成员、分类都在这里 */
 const BOOKS_FILE: string = 'books.json';
 const BOOKS_BAK: string = 'books.bak.json';
+/** 回收站：删掉的流水先放这里，7 天内可恢复 */
+const TRASH_FILE: string = 'trash.json';
+const TRASH_KEEP_DAYS: number = 7;
+const TRASH_MAX: number = 200;
+/** 按天快照目录：每天一份，只留最近 7 份，库坏掉时按天往回捞 */
+const SNAP_DIR: string = 'snap';
+const SNAP_KEEP: number = 7;
 /** 旧版单账本文件，启动时自动迁移成一本账目 */
 const LEGACY_FILE: string = 'ledger.json';
 const LEGACY_BAK: string = 'ledger.bak.json';
@@ -67,6 +91,9 @@ export class Store {
   private static dir: string = '';
   private static booksPath: string = '';
   private static booksBakPath: string = '';
+  /** 回收站文件路径与内存副本 */
+  private static trashPath: string = '';
+  private static trashItems: TrashItem[] = [];
   private static ready: boolean = false;
   /** 上次把主文件轮转成备份的日期，用来把「每次写入都读一遍主文件」降到每天一次 */
   private static lastRotateDay: string = '';
@@ -89,7 +116,9 @@ export class Store {
     Store.dir = ctx.filesDir;
     Store.booksPath = ctx.filesDir + '/' + BOOKS_FILE;
     Store.booksBakPath = ctx.filesDir + '/' + BOOKS_BAK;
+    Store.trashPath = ctx.filesDir + '/' + TRASH_FILE;
     Store.load();
+    Store.loadTrash();
     Store.ready = true;
     Store.openDb(ctx);
   }
@@ -180,7 +209,14 @@ export class Store {
       Store.save();
       return;
     }
-    // 3) 旧版单账本迁移成一本账目，另外补一本示例账目
+    // 3) 主文件和轮转备份都不可用：退到按天快照里最近的一份
+    const snapPath: string = Store.latestSnapshotPath();
+    if (snapPath.length > 0 && Store.loadBooksFile(snapPath)) {
+      Store.syncCurrent();
+      Store.save();
+      return;
+    }
+    // 4) 旧版单账本迁移成一本账目，另外补一本示例账目
     const legacy: LedgerData | null = Store.readLegacy();
     if (legacy !== null) {
       const first: Book = { id: Store.newBookId(), name: DEFAULT_BOOK_NAME, data: legacy };
@@ -196,7 +232,7 @@ export class Store {
       Store.archiveLegacy();
       return;
     }
-    // 4) 全新安装
+    // 5) 全新安装
     Store.books = Store.initialBooks();
     Store.curId = Store.books[0].id;
     Store.syncCurrent();
@@ -580,12 +616,75 @@ export class Store {
         currentId: Store.curId,
         books: Store.books
       };
-      Store.writeText(BOOKS_FILE, JSON.stringify(payload));
+      const text: string = JSON.stringify(payload);
+      Store.writeText(BOOKS_FILE, text);
       const d: Date = new Date();
-      Store.lastSnapshotDay = d.getFullYear().toString() + '-' + (d.getMonth() + 1).toString() +
+      const day: string = d.getFullYear().toString() + '-' + (d.getMonth() + 1).toString() +
         '-' + d.getDate().toString();
+      Store.lastSnapshotDay = day;
+      // 另外按天存一份，只留最近 7 天：主文件被改坏时还能回到前几天
+      Store.writeSnap(Store.snapDayKey(d), text);
     } catch (e) {
     }
+  }
+
+  /** 快照文件名里的日期：2026-12-25 → 20261225 */
+  private static snapDayKey(d: Date): string {
+    const m: number = d.getMonth() + 1;
+    const dd: number = d.getDate();
+    const mm: string = m < 10 ? ('0' + m.toString()) : m.toString();
+    const s: string = dd < 10 ? ('0' + dd.toString()) : dd.toString();
+    return d.getFullYear().toString() + mm + s;
+  }
+
+  /** 写一份按天快照并清掉超量的旧快照；任何失败都不影响记账 */
+  private static writeSnap(dayKey: string, text: string): void {
+    try {
+      const dir: string = Store.dir + '/' + SNAP_DIR;
+      if (!fileIo.accessSync(dir)) {
+        fileIo.mkdirSync(dir);
+      }
+      Store.writeText(SNAP_DIR + '/books-' + dayKey + '.json', text);
+      const names: string[] = Store.snapNames();
+      while (names.length > SNAP_KEEP) {
+        const old: string = names.shift() as string;
+        try {
+          fileIo.unlinkSync(dir + '/' + old);
+        } catch (e) {
+        }
+      }
+    } catch (e) {
+    }
+  }
+
+  /** 快照目录里的文件名，按日期升序 */
+  private static snapNames(): string[] {
+    const out: string[] = [];
+    try {
+      const dir: string = Store.dir + '/' + SNAP_DIR;
+      if (!fileIo.accessSync(dir)) {
+        return out;
+      }
+      const files: string[] = fileIo.listFileSync(dir);
+      for (let i = 0; i < files.length; i++) {
+        const n: string = files[i];
+        if (n.startsWith('books-') && n.endsWith('.json')) {
+          out.push(n);
+        }
+      }
+      out.sort();
+    } catch (e) {
+    }
+    return out;
+  }
+
+  /** 最近一份按天快照的完整路径；没有返回空串 */
+  private static latestSnapshotPath(): string {
+    const names: string[] = Store.snapNames();
+    if (names.length === 0) {
+      return '';
+    }
+    return Store.dir + '/' + SNAP_DIR + '/' + names[names.length - 1];
   }
 
   /** 把当前主文件复制成上一份备份，主文件损坏时可从这里恢复；每天最多轮转一次省 IO */
@@ -932,6 +1031,146 @@ export class Store {
     }
     Store.data.entries = left;
     Store.save();
+  }
+
+  // ---------- 回收站：删掉的流水先留 7 天，能撤回也能恢复 ----------
+
+  /** 读回收站文件，顺手清掉超期的 */
+  private static loadTrash(): void {
+    Store.trashItems = [];
+    try {
+      if (!fileIo.accessSync(Store.trashPath)) {
+        return;
+      }
+      const parsed: TrashFile = JSON.parse(Store.readText(Store.trashPath)) as TrashFile;
+      if (parsed === null || parsed === undefined) {
+        return;
+      }
+      const items: TrashItem[] = parsed.items;
+      if (!Array.isArray(items)) {
+        return;
+      }
+      const cut: number = Date.now() - TRASH_KEEP_DAYS * 86400000;
+      for (let i = 0; i < items.length && Store.trashItems.length < TRASH_MAX; i++) {
+        const t: TrashItem = items[i];
+        if (t === null || t === undefined || t.entry === null || t.entry === undefined) {
+          continue;
+        }
+        if (t.deletedAt >= cut) {
+          Store.trashItems.push(t);
+        }
+      }
+    } catch (e) {
+      Store.trashItems = [];
+    }
+  }
+
+  private static saveTrash(): void {
+    try {
+      Store.writeText(TRASH_FILE, JSON.stringify({ version: 1, items: Store.trashItems }));
+    } catch (e) {
+    }
+  }
+
+  /** 回收站列表（最近删的在前），界面只读 */
+  static trashList(): TrashItem[] {
+    return Store.trashItems.slice();
+  }
+
+  static trashCount(): number {
+    return Store.trashItems.length;
+  }
+
+  /**
+   * 删除一笔：先原样存进回收站再从账目里拿掉。
+   * 结转记录（归档留下的基数）不给删，删了余额链就断了。
+   */
+  static removeToTrash(id: number): boolean {
+    let hit: Entry | null = null;
+    const left: Entry[] = [];
+    for (let i = 0; i < Store.data.entries.length; i++) {
+      const e: Entry = Store.data.entries[i];
+      if (e.id === id) {
+        hit = e;
+      } else {
+        left.push(e);
+      }
+    }
+    if (hit === null || hit.kind === 'opening') {
+      return false;
+    }
+    Store.data.entries = left;
+    Store.trashItems.unshift({
+      bookId: Store.curId,
+      bookName: Store.currentBookName(),
+      entry: hit,
+      deletedAt: Date.now()
+    });
+    Store.purgeTrash();
+    Store.saveTrash();
+    Store.save();
+    return true;
+  }
+
+  /** 清掉超期的，顺带把总量压到上限内 */
+  static purgeTrash(): void {
+    const cut: number = Date.now() - TRASH_KEEP_DAYS * 86400000;
+    const out: TrashItem[] = [];
+    for (let i = 0; i < Store.trashItems.length && out.length < TRASH_MAX; i++) {
+      const t: TrashItem = Store.trashItems[i];
+      if (t.deletedAt >= cut) {
+        out.push(t);
+      }
+    }
+    Store.trashItems = out;
+  }
+
+  /** 恢复刚删的那条（撤销用）：按流水号找最近删的一条 */
+  static restoreTrash(entryId: number): boolean {
+    for (let i = 0; i < Store.trashItems.length; i++) {
+      if (Store.trashItems[i].entry.id === entryId) {
+        return Store.restoreTrashAt(i);
+      }
+    }
+    return false;
+  }
+
+  /** 按下标恢复：用新流水号落回原账目，避免和后来的记录撞号 */
+  static restoreTrashAt(index: number): boolean {
+    if (index < 0 || index >= Store.trashItems.length) {
+      return false;
+    }
+    const t: TrashItem = Store.trashItems[index];
+    const b: Book | null = Store.bookById(t.bookId);
+    if (b === null) {
+      return false;
+    }
+    const e: Entry = t.entry;
+    e.id = b.data.nextId;
+    b.data.nextId++;
+    b.data.entries.push(e);
+    Store.sortNewestFirst(b.data.entries);
+    if (b.id === Store.curId) {
+      Store.data.entries = b.data.entries;
+    }
+    Store.trashItems.splice(index, 1);
+    Store.saveTrash();
+    Store.save();
+    return true;
+  }
+
+  /** 彻底删掉回收站里的一条 */
+  static dropTrashAt(index: number): void {
+    if (index < 0 || index >= Store.trashItems.length) {
+      return;
+    }
+    Store.trashItems.splice(index, 1);
+    Store.saveTrash();
+  }
+
+  static clearTrash(): void {
+    Store.trashItems = [];
+    Store.saveTrash();
   }
 
   /** 当前账目里用过的全部标签，按用得多的在前 */
