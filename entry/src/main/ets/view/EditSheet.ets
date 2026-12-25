@@ -32,6 +32,8 @@ export struct EditSheet {
   @State tags: string[] = [];
   /** 标签输入框里的临时内容 */
   @State tagDraft: string = '';
+  /** 用户是否主动改过时间；没改就沿用原始秒级时间 */
+  @State timeTouched: boolean = false;
 
   private pad2(n: number): string {
     return n < 10 ? '0' + n.toString() : n.toString();
@@ -153,10 +155,14 @@ export struct EditSheet {
       this.err = '选一个分类';
       return;
     }
-    const ts: number = parseDateTimeText(this.time);
-    if (ts < 0) {
-      this.err = '时间写成 2026-12-08 14:05 这样';
-      return;
+    // 时间只有用户主动改过才重新解析；否则沿用原记录的秒级时间，避免「改金额把秒改掉」
+    let ts: number = this.src.ts;
+    if (this.timeTouched) {
+      ts = parseDateTimeText(this.time);
+      if (ts < 0) {
+        this.err = '时间写成 2026-12-08 14:05 这样';
+        return;
+      }
     }
     if (this.entryKind === 'transfer') {
       if (this.toMember.length === 0) {
@@ -451,6 +457,7 @@ export struct EditSheet {
           .layoutWeight(1)
           .onChange((v: string) => {
             this.time = v;
+            this.timeTouched = v !== fmtDateTime(this.src.ts);
             this.err = '';
           })
         Text('现在')
@@ -459,6 +466,7 @@ export struct EditSheet {
           .margin({ left: 10 })
           .onClick(() => {
             this.time = fmtDateTime(Date.now());
+            this.timeTouched = true;
             this.err = '';
           })
       }

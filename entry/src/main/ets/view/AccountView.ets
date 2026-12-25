@@ -1,5 +1,5 @@
 import { Store } from '../model/Store';
-import { Account, ImportAccountsResult } from '../model/Types';
+import { Account, accountCat, accountTags, ImportAccountsResult } from '../model/Types';
 import { BusinessError, pasteboard } from '@kit.BasicServicesKit';
 import { promptAction } from '@kit.ArkUI';
 import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
@@ -10,6 +10,18 @@ import {
   COL_SUB, COL_TEXT, FONT_BODY, FONT_SUB, FONT_TITLE, PAD, RADIUS
 } from './Theme';
 import { AccountSheet } from './AccountSheet';
+
+/** 账号列表的一行：分组标题或一个账号 */
+interface AcctRow {
+  isGroup: boolean;
+  name: string;
+  acct: Account;
+}
+
+/** 分组占位用的空账号，isGroup 为 true 的行不会渲染它 */
+function blankAccount(): Account {
+  return { id: -1, account: '', password: '', note: '', sold: false, createdAt: 0, logs: [] };
+}
 
 /**
  * 账号页：列表常驻，未卖在前、已卖在后。
@@ -24,7 +36,13 @@ export struct AccountView {
   @State fPassword: string = '';
   @State fNote: string = '';
   @State fLogNote: string = '';
+  @State fCatIn: string = '';
+  @State fTagsIn: string = '';
   @State fErr: string = '';
+  /** 搜索关键词、分类与标签筛选；空串表示不过滤 */
+  @State kw: string = '';
+  @State fCat: string = '';
+  @State fTag: string = '';
   @State openId: number = -1;
   @State showAdd: boolean = false;
   /** 多选导出模式 */
@@ -51,13 +69,113 @@ export struct AccountView {
     this.accounts = Store.listAccounts();
   }
 
+  // ---- 搜索与分类 / 标签筛选 ----
+
+  private cats(): string[] {
+    return Store.allAccountCats();
+  }
+
+  private tags(): string[] {
+    return Store.allAccountTags();
+  }
+
+  private matchKw(a: Account): boolean {
+    const k: string = this.kw.trim().toLowerCase();
+    if (k.length === 0) {
+      return true;
+    }
+    const hay: string = (a.account + ' ' + a.password + ' ' + a.note + ' ' +
+      accountCat(a) + ' ' + accountTags(a).join(' ')).toLowerCase();
+    return hay.indexOf(k) >= 0;
+  }
+
+  /** 当前筛选后能看到的账号，导出全选也按这个来 */
+  private visible(): Account[] {
+    const out: Account[] = [];
+    for (let i = 0; i < this.accounts.length; i++) {
+      const a: Account = this.accounts[i];
+      if (!this.matchKw(a)) {
+        continue;
+      }
+      if (this.fCat.length > 0 && accountCat(a) !== this.fCat) {
+        continue;
+      }
+      if (this.fTag.length > 0 && accountTags(a).indexOf(this.fTag) < 0) {
+        continue;
+      }
+      out.push(a);
+    }
+    return out;
+  }
+
+  /** 列表按分类分组：分类名排序，未分类排最后，组内沿用原顺序 */
+  private rows(): AcctRow[] {
+    const list: Account[] = this.visible();
+    const groups: string[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const c: string = accountCat(list[i]);
+      if (groups.indexOf(c) < 0) {
+        groups.push(c);
+      }
+    }
+    groups.sort((x: string, y: string): number => {
+      if (x.length === 0) {
+        return 1;
+      }
+      if (y.length === 0) {
+        return -1;
+      }
+      return x < y ? -1 : (x > y ? 1 : 0);
+    });
+    const out: AcctRow[] = [];
+    for (let g = 0; g < groups.length; g++) {
+      out.push({
+        isGroup: true,
+        name: groups[g].length > 0 ? groups[g] : '未分类',
+        acct: blankAccount()
+      });
+      for (let i = 0; i < list.length; i++) {
+        if (accountCat(list[i]) === groups[g]) {
+          out.push({ isGroup: false, name: '', acct: list[i] });
+        }
+      }
+    }
+    return out;
+  }
+
   private openAdd(): void {
     this.fAccount = '';
     this.fPassword = '';
     this.fNote = '';
     this.fLogNote = '';
+    this.fCatIn = this.fCat.length > 0 ? this.fCat : '';
+    this.fTagsIn = '';
     this.fErr = '';
     this.showAdd = true;
+  }
+
+  /** 标签输入支持空格、逗号、顿号分隔 */
+  private splitTags(s: string): string[] {
+    const parts: string[] = s.replace(/，/g, ' ').replace(/,/g, ' ').replace(/、/g, ' ').split(' ');
+    const out: string[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      const t: string = parts[i].trim();
+      if (t.length > 0 && out.indexOf(t) < 0) {
+        out.push(t);
+      }
+    }
+    return out;
+  }
+
+  private toggleTagIn(t: string): void {
+    const cur: string[] = this.splitTags(this.fTagsIn);
+    const i: number = cur.indexOf(t);
+    if (i >= 0) {
+      cur.splice(i, 1);
+    } else {
+      cur.push(t);
+    }
+    this.fTagsIn = cur.join(' ');
   }
 
   private add(): void {
@@ -70,7 +188,7 @@ export struct AccountView {
       return;
     }
     const created: Account | null = Store.addAccount(this.fAccount.trim(), this.fPassword,
-      this.fNote.trim(), this.fLogNote.trim());
+      this.fNote.trim(), this.fLogNote.trim(), this.fCatIn.trim(), this.splitTags(this.fTagsIn));
     if (created === null) {
       this.fErr = '该账号已存在';
       return;
@@ -79,6 +197,7 @@ export struct AccountView {
     this.fPassword = '';
     this.fNote = '';
     this.fLogNote = '';
+    this.fTagsIn = '';
     this.fErr = '';
     this.showAdd = false;
     this.refresh();
@@ -89,6 +208,14 @@ export struct AccountView {
     let text: string = '账号：' + a.account + '\n密码：' + a.password;
     if (a.note.length > 0) {
       text = text + '\n备注：' + a.note;
+    }
+    const c: string = accountCat(a);
+    if (c.length > 0) {
+      text = text + '\n分类：' + c;
+    }
+    const t: string[] = accountTags(a);
+    if (t.length > 0) {
+      text = text + '\n标签：' + t.join(' ');
     }
     try {
       const pb = pasteboard.getSystemPasteboard();
@@ -133,7 +260,8 @@ export struct AccountView {
   }
 
   private allPicked(): boolean {
-    return this.accounts.length > 0 && this.picked.length === this.accounts.length;
+    const v: Account[] = this.visible();
+    return v.length > 0 && this.picked.length === v.length;
   }
 
   private togglePickAll(): void {
@@ -142,8 +270,9 @@ export struct AccountView {
       return;
     }
     const out: number[] = [];
-    for (let i = 0; i < this.accounts.length; i++) {
-      out.push(this.accounts[i].id);
+    const v: Account[] = this.visible();
+    for (let i = 0; i < v.length; i++) {
+      out.push(v[i].id);
     }
     this.picked = out;
   }
@@ -157,12 +286,12 @@ export struct AccountView {
 
   /** 导出用文本：制表符分隔，Excel 也能直接打开 */
   private exportText(list: Account[]): string {
-    const lines: string[] = ['账号\t密码\t备注\t状态\t创建时间'];
+    const lines: string[] = ['账号\t密码\t备注\t状态\t创建时间\t分类\t标签'];
     for (let i = 0; i < list.length; i++) {
       const a: Account = list[i];
       const note: string = a.note.replace(/\t/g, ' ').replace(/\r?\n/g, ' ');
       lines.push([a.account, a.password, note, a.sold ? '已卖' : '未卖',
-        this.stamp(a.createdAt)].join('\t'));
+        this.stamp(a.createdAt), accountCat(a), accountTags(a).join(' ')].join('\t'));
     }
     return lines.join('\r\n');
   }
@@ -280,7 +409,7 @@ export struct AccountView {
     });
   }
 
-  /** 解析导出的制表符文本：账号 密码 备注 状态 创建时间，至少要有账号 */
+  /** 解析导出的制表符文本：账号 密码 备注 状态 创建时间 分类 标签，至少要有账号 */
   private parseAccountText(text: string): Account[] {
     const out: Account[] = [];
     const rows: string[] = text.split('\n');
@@ -301,6 +430,8 @@ export struct AccountView {
       const note: string = cols.length > 2 ? cols[2].trim() : '';
       const sold: boolean = cols.length > 3 && cols[3].indexOf('已卖') >= 0;
       const created: number = cols.length > 4 ? this.parseStamp(cols[4].trim()) : 0;
+      const cat: string = cols.length > 5 ? cols[5].trim() : '';
+      const tags: string[] = cols.length > 6 ? this.splitTags(cols[6]) : [];
       out.push({
         id: 0,
         account: acc,
@@ -308,7 +439,9 @@ export struct AccountView {
         note: note,
         sold: sold,
         createdAt: created,
-        logs: []
+        logs: [],
+        cat: cat,
+        tags: tags
       });
     }
     return out;
@@ -338,6 +471,123 @@ export struct AccountView {
       .backgroundColor(sold ? COL_ACCENT_BG : '#EAF7F0')
       .padding({ left: 8, right: 8, top: 3, bottom: 3 })
       .borderRadius(8)
+  }
+
+  /** 标签行文本：每个标签前面加 # */
+  private tagLine(a: Account): string {
+    const t: string[] = accountTags(a);
+    const out: string[] = [];
+    for (let i = 0; i < t.length; i++) {
+      out.push('#' + t[i]);
+    }
+    return out.join(' ');
+  }
+
+  /** 一个账号卡片 */
+  @Builder
+  AcctCard(a: Account) {
+    Row() {
+      if (this.selecting) {
+        Text(this.isPicked(a.id) ? '✓' : '')
+          .fontSize(FONT_SUB)
+          .fontColor(Color.White)
+          .textAlign(TextAlign.Center)
+          .width(20)
+          .height(20)
+          .borderRadius(10)
+          .backgroundColor(this.isPicked(a.id) ? COL_ACCENT : COL_CARD)
+          .border({ width: 1, color: this.isPicked(a.id) ? COL_ACCENT : COL_LINE })
+          .margin({ right: 10 })
+      }
+      Column() {
+        Row() {
+          Text(a.account)
+            .fontSize(FONT_BODY)
+            .fontColor(COL_TEXT)
+            .maxLines(1)
+            .layoutWeight(1)
+          Text(a.password)
+            .fontSize(FONT_BODY)
+            .fontColor(COL_SUB)
+            .maxLines(1)
+            .margin({ left: 10, right: 10 })
+          this.StatusTag(a.sold)
+        }
+        .width('100%')
+
+        if (a.note.length > 0) {
+          Text(a.note)
+            .fontSize(FONT_SUB)
+            .fontColor(COL_SUB)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+            .margin({ top: 4 })
+        }
+
+        if (accountCat(a).length > 0 || accountTags(a).length > 0) {
+          Row() {
+            if (accountCat(a).length > 0) {
+              Text(accountCat(a))
+                .fontSize(FONT_SUB - 1)
+                .fontColor(COL_ACCENT)
+                .backgroundColor(COL_ACCENT_BG)
+                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                .borderRadius(6)
+            }
+            if (accountTags(a).length > 0) {
+              Text(this.tagLine(a))
+                .fontSize(FONT_SUB - 1)
+                .fontColor(COL_SUB)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .margin({ left: 8 })
+                .layoutWeight(1)
+            }
+          }
+          .width('100%')
+          .margin({ top: 5 })
+        }
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+    .padding(14)
+    .backgroundColor(COL_CARD)
+    .borderRadius(RADIUS)
+    .margin({ bottom: 10 })
+    .onClick(() => {
+      if (this.selecting) {
+        this.togglePick(a.id);
+      } else {
+        this.openId = a.id;
+      }
+    })
+    .gesture(LongPressGesture().onAction(() => {
+      if (!this.selecting) {
+        this.copyRow(a);
+      }
+    }))
+  }
+
+  /** 筛选小胶囊：kind 0=分类 1=标签；选中态直接读状态，避免 ForEach 复用后不刷新 */
+  @Builder
+  FilterChip(label: string, value: string, kind: number) {
+    Text(label)
+      .fontSize(FONT_SUB)
+      .fontColor((kind === 0 ? this.fCat === value : this.fTag === value) ? Color.White : COL_SUB)
+      .backgroundColor((kind === 0 ? this.fCat === value : this.fTag === value) ? COL_ACCENT : COL_BG)
+      .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+      .borderRadius(12)
+      .margin({ right: 6 })
+      .onClick(() => {
+        if (kind === 0) {
+          this.fCat = this.fCat === value ? '' : value;
+        } else {
+          this.fTag = this.fTag === value ? '' : value;
+        }
+      })
   }
 
   build() {
@@ -383,7 +633,77 @@ export struct AccountView {
             .padding(14)
             .backgroundColor(COL_CARD)
             .borderRadius(RADIUS)
-            .margin({ bottom: 14 })
+            .margin({ bottom: 10 })
+
+            // ---- 搜索 ----
+            Row() {
+              TextInput({ text: this.kw, placeholder: '搜账号、密码、备注、分类、标签' })
+                .fontSize(FONT_SUB)
+                .backgroundColor(COL_BG)
+                .borderRadius(10)
+                .height(38)
+                .layoutWeight(1)
+                .onChange((v: string) => {
+                  this.kw = v;
+                })
+              if (this.kw.length > 0) {
+                Text('清空')
+                  .fontSize(FONT_SUB)
+                  .fontColor(COL_SUB)
+                  .padding({ left: 10, right: 2, top: 4, bottom: 4 })
+                  .onClick(() => {
+                    this.kw = '';
+                  })
+              }
+            }
+            .width('100%')
+            .margin({ bottom: 8 })
+
+            // ---- 分类筛选 ----
+            if (this.cats().length > 0) {
+              Row() {
+                Text('分类')
+                  .fontSize(FONT_SUB)
+                  .fontColor(COL_SUB)
+                  .margin({ right: 6 })
+                Scroll() {
+                  Row() {
+                    this.FilterChip('全部', '', 0)
+                    ForEach(this.cats(), (c: string) => {
+                      this.FilterChip(c, c, 0)
+                    }, (c: string) => 'fc-' + c)
+                  }
+                }
+                .scrollable(ScrollDirection.Horizontal)
+                .scrollBar(BarState.Off)
+                .layoutWeight(1)
+              }
+              .width('100%')
+              .margin({ bottom: 6 })
+            }
+
+            // ---- 标签筛选 ----
+            if (this.tags().length > 0) {
+              Row() {
+                Text('标签')
+                  .fontSize(FONT_SUB)
+                  .fontColor(COL_SUB)
+                  .margin({ right: 6 })
+                Scroll() {
+                  Row() {
+                    this.FilterChip('全部', '', 1)
+                    ForEach(this.tags(), (t: string) => {
+                      this.FilterChip('#' + t, t, 1)
+                    }, (t: string) => 'ft-' + t)
+                  }
+                }
+                .scrollable(ScrollDirection.Horizontal)
+                .scrollBar(BarState.Off)
+                .layoutWeight(1)
+              }
+              .width('100%')
+              .margin({ bottom: 6 })
+            }
 
             // ---- 上次导入结果：常驻，避免一闪而过的 toast ----
             if (this.importTip.length > 0) {
@@ -409,7 +729,9 @@ export struct AccountView {
 
             // ---- 列表 ----
             if (this.accounts.length > 0) {
-              Text(this.selecting ? '勾选要导出的账号' : '短按查看详情，长按复制账号密码和备注')
+              Text(this.selecting ? '勾选要导出的账号'
+                : ('共 ' + this.accounts.length.toString() + ' 个 · 当前 ' +
+                  this.visible().length.toString() + ' 个 · 短按详情，长按复制'))
                 .fontSize(FONT_SUB)
                 .fontColor(COL_SUB)
                 .width('100%')
@@ -425,74 +747,38 @@ export struct AccountView {
                 .padding({ top: 40 })
             }
 
-            ForEach(this.accounts, (a: Account) => {
-              Row() {
-                if (this.selecting) {
-                  Text(this.isPicked(a.id) ? '✓' : '')
-                    .fontSize(FONT_SUB)
-                    .fontColor(Color.White)
-                    .textAlign(TextAlign.Center)
-                    .width(20)
-                    .height(20)
-                    .borderRadius(10)
-                    .backgroundColor(this.isPicked(a.id) ? COL_ACCENT : COL_CARD)
-                    .border({ width: 1, color: this.isPicked(a.id) ? COL_ACCENT : COL_LINE })
-                    .margin({ right: 10 })
-                }
-                Column() {
-                  Row() {
-                    Text(a.account)
-                      .fontSize(FONT_BODY)
-                      .fontColor(COL_TEXT)
-                      .maxLines(1)
-                      .layoutWeight(1)
-                    Text(a.password)
-                      .fontSize(FONT_BODY)
-                      .fontColor(COL_SUB)
-                      .maxLines(1)
-                      .margin({ left: 10, right: 10 })
-                    this.StatusTag(a.sold)
-                  }
-                  .width('100%')
+            if (this.accounts.length > 0 && this.visible().length === 0) {
+              Text('没有匹配的账号，换个关键词或点「全部」')
+                .fontSize(FONT_SUB)
+                .fontColor(COL_SUB)
+                .width('100%')
+                .textAlign(TextAlign.Center)
+                .padding({ top: 30 })
+            }
 
-                  if (a.note.length > 0) {
-                    Text(a.note)
-                      .fontSize(FONT_SUB)
-                      .fontColor(COL_SUB)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .width('100%')
-                      .margin({ top: 4 })
-                  }
-                }
-                .layoutWeight(1)
-                .alignItems(HorizontalAlign.Start)
+            ForEach(this.rows(), (row: AcctRow) => {
+              if (row.isGroup) {
+                Text(row.name)
+                  .fontSize(FONT_SUB)
+                  .fontColor(COL_SUB)
+                  .width('100%')
+                  .margin({ top: 4, bottom: 8 })
+              } else {
+                this.AcctCard(row.acct)
               }
-              .width('100%')
-              .padding(14)
-              .backgroundColor(COL_CARD)
-              .borderRadius(RADIUS)
-              .margin({ bottom: 10 })
-              .onClick(() => {
-                if (this.selecting) {
-                  this.togglePick(a.id);
-                } else {
-                  this.openId = a.id;
-                }
-              })
-              .gesture(LongPressGesture().onAction(() => {
-                if (!this.selecting) {
-                  this.copyRow(a);
-                }
-              }))
-            }, (a: Account) => 'acct-' + a.id.toString() + '-' + a.sold.toString() + '-' + a.note +
-              '-' + a.password)
+            }, (row: AcctRow) => row.isGroup
+              ? ('g-' + row.name)
+              : ('a-' + row.acct.id.toString() + '-' + row.acct.sold.toString() + '-' +
+                row.acct.note + '-' + row.acct.password + '-' + accountCat(row.acct) + '-' +
+                accountTags(row.acct).join(',')))
           }
           .width('100%')
           .padding(PAD)
+          .justifyContent(FlexAlign.Start)
         }
         .layoutWeight(1)
         .width('100%')
+        .align(Alignment.Top)
         .scrollBar(BarState.Off)
 
         if (this.selecting) {
@@ -593,6 +879,104 @@ export struct AccountView {
             }
             .width('100%')
             .margin({ bottom: 10 })
+
+            Row() {
+              Text('分类')
+                .fontSize(FONT_SUB)
+                .fontColor(COL_SUB)
+                .width(56)
+              TextInput({ text: this.fCatIn, placeholder: '如 实名号 / 小号，可留空' })
+                .fontSize(FONT_BODY)
+                .backgroundColor(COL_BG)
+                .borderRadius(10)
+                .layoutWeight(1)
+                .onChange((v: string) => {
+                  this.fCatIn = v;
+                })
+            }
+            .width('100%')
+            .margin({ bottom: 10 })
+
+            // 已有分类一键填
+            if (this.cats().length > 0) {
+              Row() {
+                Text('')
+                  .width(56)
+                Scroll() {
+                  Row() {
+                    ForEach(this.cats(), (c: string) => {
+                      Text(c)
+                        .fontSize(FONT_SUB)
+                        .fontColor(this.fCatIn === c ? Color.White : COL_SUB)
+                        .backgroundColor(this.fCatIn === c ? COL_ACCENT : COL_BG)
+                        .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+                        .borderRadius(12)
+                        .margin({ right: 6 })
+                        .onClick(() => {
+                          this.fCatIn = this.fCatIn === c ? '' : c;
+                        })
+                    }, (c: string) => 'ac-' + c)
+                  }
+                  .width('100%')
+                  .justifyContent(FlexAlign.Start)
+                }
+                .align(Alignment.Start)
+                .scrollable(ScrollDirection.Horizontal)
+                .scrollBar(BarState.Off)
+                .layoutWeight(1)
+              }
+              .width('100%')
+              .margin({ bottom: 10 })
+            }
+
+            Row() {
+              Text('标签')
+                .fontSize(FONT_SUB)
+                .fontColor(COL_SUB)
+                .width(56)
+              TextInput({ text: this.fTagsIn, placeholder: '空格分隔，如 老号 稳定' })
+                .fontSize(FONT_BODY)
+                .backgroundColor(COL_BG)
+                .borderRadius(10)
+                .layoutWeight(1)
+                .onChange((v: string) => {
+                  this.fTagsIn = v;
+                })
+            }
+            .width('100%')
+            .margin({ bottom: 10 })
+
+            // 已有标签一键勾选
+            if (this.tags().length > 0) {
+              Row() {
+                Text('')
+                  .width(56)
+                Scroll() {
+                  Row() {
+                    ForEach(this.tags(), (t: string) => {
+                      Text('#' + t)
+                        .fontSize(FONT_SUB)
+                        .fontColor(this.splitTags(this.fTagsIn).indexOf(t) >= 0 ? Color.White : COL_SUB)
+                        .backgroundColor(this.splitTags(this.fTagsIn).indexOf(t) >= 0 ? COL_ACCENT : COL_BG)
+                        .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+                        .borderRadius(12)
+                        .margin({ right: 6 })
+                        .onClick(() => {
+                          this.toggleTagIn(t);
+                        })
+                    }, (t: string) => 'at-' + t)
+                  }
+                  .width('100%')
+                  .justifyContent(FlexAlign.Start)
+                }
+                .align(Alignment.Start)
+                .scrollable(ScrollDirection.Horizontal)
+                .scrollBar(BarState.Off)
+                .layoutWeight(1)
+              }
+              .width('100%')
+              .margin({ bottom: 10 })
+            }
 
             Row() {
               Text('记录')

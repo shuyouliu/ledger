@@ -1,5 +1,5 @@
 import { Store } from '../model/Store';
-import { Account, AccountLog } from '../model/Types';
+import { Account, AccountLog, accountCat, accountTags } from '../model/Types';
 import { fmtDateTime } from '../model/Fmt';
 import {
   COL_ACCENT, COL_ACCENT_BG, COL_BG, COL_CARD, COL_EXPENSE, COL_INCOME, COL_LINE,
@@ -21,6 +21,8 @@ export struct AccountSheet {
   @State account: string = '';
   @State password: string = '';
   @State note: string = '';
+  @State cat: string = '';
+  @State tagsIn: string = '';
   @State editing: boolean = false;
   @State showPwd: boolean = false;
   @State logNote: string = '';
@@ -38,8 +40,23 @@ export struct AccountSheet {
       this.account = a.account;
       this.password = a.password;
       this.note = a.note;
+      this.cat = accountCat(a);
+      this.tagsIn = accountTags(a).join(' ');
     }
     this.err = '';
+  }
+
+  /** 标签输入支持空格、逗号、顿号分隔 */
+  private splitTags(s: string): string[] {
+    const parts: string[] = s.replace(/，/g, ' ').replace(/,/g, ' ').replace(/、/g, ' ').split(' ');
+    const out: string[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      const t: string = parts[i].trim();
+      if (t.length > 0 && out.indexOf(t) < 0) {
+        out.push(t);
+      }
+    }
+    return out;
   }
 
   private saveInfo(): void {
@@ -51,7 +68,8 @@ export struct AccountSheet {
       this.err = '该账号已存在';
       return;
     }
-    const ok: boolean = Store.updateAccount(this.accountId, this.account.trim(), this.password, this.note.trim());
+    const ok: boolean = Store.updateAccount(this.accountId, this.account.trim(), this.password,
+      this.note.trim(), this.cat.trim(), this.splitTags(this.tagsIn));
     if (!ok) {
       this.err = '该账号已存在';
       return;
@@ -195,6 +213,40 @@ export struct AccountSheet {
                     })
                 }
                 .width('100%')
+                .margin({ bottom: 10 })
+
+                Row() {
+                  Text('分类')
+                    .fontSize(FONT_SUB)
+                    .fontColor(COL_SUB)
+                    .width(56)
+                  TextInput({ text: this.cat, placeholder: '如 实名号 / 小号，可留空' })
+                    .fontSize(FONT_BODY)
+                    .backgroundColor(COL_BG)
+                    .borderRadius(10)
+                    .layoutWeight(1)
+                    .onChange((v: string) => {
+                      this.cat = v;
+                    })
+                }
+                .width('100%')
+                .margin({ bottom: 10 })
+
+                Row() {
+                  Text('标签')
+                    .fontSize(FONT_SUB)
+                    .fontColor(COL_SUB)
+                    .width(56)
+                  TextInput({ text: this.tagsIn, placeholder: '空格分隔，如 老号 稳定' })
+                    .fontSize(FONT_BODY)
+                    .backgroundColor(COL_BG)
+                    .borderRadius(10)
+                    .layoutWeight(1)
+                    .onChange((v: string) => {
+                      this.tagsIn = v;
+                    })
+                }
+                .width('100%')
               } else {
                 this.FieldRow('账号', this.acct.account)
                 Row() {
@@ -216,6 +268,10 @@ export struct AccountSheet {
                 .width('100%')
                 .padding({ top: 10, bottom: 10 })
                 this.FieldRow('备注', this.note.length > 0 ? this.note : '—')
+                this.FieldRow('分类', this.acct !== null && accountCat(this.acct).length > 0
+                  ? accountCat(this.acct) : '—')
+                this.FieldRow('标签', this.acct !== null && accountTags(this.acct).length > 0
+                  ? accountTags(this.acct).join(' ') : '—')
               }
             }
             .width('100%')

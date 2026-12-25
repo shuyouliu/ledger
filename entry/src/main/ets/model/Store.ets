@@ -3,8 +3,8 @@ import { util } from '@kit.ArkTS';
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
-  Account, AccountLog, Book, BookInfo, BooksFile, Entry, entryTags, EntryKind, ImportAccountsResult,
-  LedgerData, Member, MemberInfo, SCOPE_ALL
+  Account, AccountLog, accountCat, accountTags, Book, BookInfo, BooksFile, Entry, entryTags, EntryKind,
+  ImportAccountsResult, LedgerData, Member, MemberInfo, SCOPE_ALL
 } from './Types';
 import { memberBalance, poolBalance } from './Stats';
 import { Db, DbSnapshot } from './Db';
@@ -470,6 +470,15 @@ export class Store {
             }
           }
         }
+        const cleanTags: string[] = [];
+        if (Array.isArray(a.tags)) {
+          for (let t = 0; t < a.tags.length; t++) {
+            const one: string = a.tags[t];
+            if (typeof one === 'string' && one.trim().length > 0 && cleanTags.indexOf(one.trim()) < 0) {
+              cleanTags.push(one.trim());
+            }
+          }
+        }
         out.accounts.push({
           id: aId,
           account: a.account.trim(),
@@ -477,7 +486,9 @@ export class Store {
           note: (typeof a.note === 'string') ? a.note : '',
           sold: a.sold === true,
           createdAt: (typeof a.createdAt === 'number') ? a.createdAt : Date.now(),
-          logs: logs
+          logs: logs,
+          cat: (typeof a.cat === 'string') ? a.cat.trim() : '',
+          tags: cleanTags
         });
         if (aId > maxId) {
           maxId = aId;
@@ -753,7 +764,8 @@ export class Store {
   }
 
   /** 新增账号，自动写一条「新建」历史；备注与历史记录内容分开传 */
-  static addAccount(account: string, password: string, note: string, logNote: string = ''): Account | null {
+  static addAccount(account: string, password: string, note: string, logNote: string = '',
+    cat: string = '', tags: string[] = []): Account | null {
     const acc: string = account.trim();
     if (acc.length === 0 || Store.accountTaken(acc, -1)) {
       return null;
@@ -766,7 +778,9 @@ export class Store {
       note: note,
       sold: false,
       createdAt: now,
-      logs: [ { ts: now, action: '新建', note: logNote, sold: false } ]
+      logs: [ { ts: now, action: '新建', note: logNote, sold: false } ],
+      cat: cat.trim(),
+      tags: tags.slice()
     };
     Store.data.accounts.push(a);
     Store.save();
@@ -774,7 +788,8 @@ export class Store {
   }
 
   /** 修改账号信息（不改状态、不写历史）；账号空、重复或不存在返回 false */
-  static updateAccount(id: number, account: string, password: string, note: string): boolean {
+  static updateAccount(id: number, account: string, password: string, note: string,
+    cat?: string, tags?: string[]): boolean {
     const a: Account | null = Store.accountById(id);
     if (a === null) {
       return false;
@@ -786,8 +801,43 @@ export class Store {
     a.account = acc;
     a.password = password;
     a.note = note;
+    // 不传就保留原值，避免别的入口改账号时把分类和标签清掉
+    if (cat !== undefined) {
+      a.cat = cat.trim();
+    }
+    if (tags !== undefined) {
+      a.tags = tags.slice();
+    }
     Store.save();
     return true;
+  }
+
+  /** 账号用过的分类，去重后按名称排序，用于筛选与录入提示 */
+  static allAccountCats(): string[] {
+    const out: string[] = [];
+    for (let i = 0; i < Store.data.accounts.length; i++) {
+      const c: string = accountCat(Store.data.accounts[i]);
+      if (c.length > 0 && out.indexOf(c) < 0) {
+        out.push(c);
+      }
+    }
+    out.sort();
+    return out;
+  }
+
+  /** 账号用过的标签，去重后按名称排序 */
+  static allAccountTags(): string[] {
+    const out: string[] = [];
+    for (let i = 0; i < Store.data.accounts.length; i++) {
+      const ts: string[] = accountTags(Store.data.accounts[i]);
+      for (let j = 0; j < ts.length; j++) {
+        if (out.indexOf(ts[j]) < 0) {
+          out.push(ts[j]);
+        }
+      }
+    }
+    out.sort();
+    return out;
   }
 
   /** 切换卖状态，必须带变更备注，并写一条历史记录 */
@@ -825,7 +875,9 @@ export class Store {
         note: it.note,
         sold: it.sold,
         createdAt: it.createdAt > 0 ? it.createdAt : now,
-        logs: logs
+        logs: logs,
+        cat: accountCat(it),
+        tags: accountTags(it)
       });
       added++;
     }

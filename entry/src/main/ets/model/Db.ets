@@ -1,7 +1,7 @@
 import { relationalStore } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { Account, AccountLog, Book, Entry, entryTags, EntryKind, LedgerData, MemberInfo } from './Types';
+import { Account, AccountLog, Book, Entry, entryTags, EntryKind, LedgerData, MemberInfo, accountCat, accountTags } from './Types';
 
 /** 数据库文件名，落在应用沙箱的 databases 目录 */
 const DB_NAME: string = 'ledger.db';
@@ -106,7 +106,9 @@ export class Db {
       'book_id TEXT NOT NULL, id INTEGER NOT NULL, account TEXT NOT NULL DEFAULT \'\', ' +
       'password TEXT NOT NULL DEFAULT \'\', note TEXT NOT NULL DEFAULT \'\', ' +
       'sold INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0, ' +
-      'logs TEXT NOT NULL DEFAULT \'[]\', PRIMARY KEY (book_id, id))');
+      'logs TEXT NOT NULL DEFAULT \'[]\', cat TEXT NOT NULL DEFAULT \'\', ' +
+      'tags TEXT NOT NULL DEFAULT \'[]\', PRIMARY KEY (book_id, id))');
+    Db.migrateAccounts(st);
     // 开单：单据与明细不挂在某本账目下，全局一份（同一商户的报价单/销售单）
     st.executeSync('CREATE TABLE IF NOT EXISTS bills (' +
       'id INTEGER PRIMARY KEY AUTOINCREMENT, no TEXT NOT NULL DEFAULT \'\', ' +
@@ -179,6 +181,20 @@ export class Db {
     }
   }
 
+  /** 老库的 accounts 补分类、标签列；升级用户的账号数据不受影响，只是新列为空 */
+  private static migrateAccounts(st: relationalStore.RdbStore): void {
+    try {
+      st.executeSync('ALTER TABLE accounts ADD COLUMN cat TEXT NOT NULL DEFAULT \'\'');
+    } catch (err) {
+      // 列已存在，忽略
+    }
+    try {
+      st.executeSync('ALTER TABLE accounts ADD COLUMN tags TEXT NOT NULL DEFAULT \'[]\'');
+    } catch (err) {
+      // 列已存在，忽略
+    }
+  }
+
   // ---------- 元信息 ----------
 
   static getMeta(k: string): string {
@@ -236,8 +252,10 @@ export class Db {
     for (let i = 0; i < list.length; i++) {
       const a: Account = list[i];
       st.executeSync('INSERT OR REPLACE INTO accounts ' +
-        '(book_id, id, account, password, note, sold, created_at, logs) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [bookId, a.id, a.account, a.password, a.note, a.sold ? 1 : 0, a.createdAt, JSON.stringify(a.logs)]);
+        '(book_id, id, account, password, note, sold, created_at, logs, cat, tags) ' +
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [bookId, a.id, a.account, a.password, a.note, a.sold ? 1 : 0, a.createdAt,
+          JSON.stringify(a.logs), accountCat(a), JSON.stringify(accountTags(a))]);
     }
   }
 
@@ -402,8 +420,9 @@ export class Db {
 
   private static readAccounts(st: relationalStore.RdbStore, bookId: string): Account[] {
     const list: Account[] = [];
-    const rs: relationalStore.ResultSet = st.querySqlSync('SELECT id, account, password, note, sold, created_at, logs ' +
-      'FROM accounts WHERE book_id = ? ORDER BY id ASC', [bookId]);
+    const rs: relationalStore.ResultSet =
+      st.querySqlSync('SELECT id, account, password, note, sold, created_at, logs, cat, tags ' +
+        'FROM accounts WHERE book_id = ? ORDER BY id ASC', [bookId]);
     const iId: number = rs.getColumnIndex('id');
     const iAcc: number = rs.getColumnIndex('account');
     const iPwd: number = rs.getColumnIndex('password');
@@ -411,6 +430,8 @@ export class Db {
     const iSold: number = rs.getColumnIndex('sold');
     const iCreat: number = rs.getColumnIndex('created_at');
     const iLogs: number = rs.getColumnIndex('logs');
+    const iCat: number = rs.getColumnIndex('cat');
+    const iTags: number = rs.getColumnIndex('tags');
     while (rs.goToNextRow()) {
       const logsText: string = rs.getString(iLogs);
       let logs: AccountLog[] = [];
@@ -419,6 +440,19 @@ export class Db {
       } catch (err) {
         logs = [];
       }
+      let tags: string[] = [];
+      try {
+        const tagsText: string = rs.getString(iTags);
+        const arr: string[] = JSON.parse(tagsText.length > 0 ? tagsText : '[]') as string[];
+        for (let t = 0; t < arr.length; t++) {
+          const one: string = arr[t];
+          if (typeof one === 'string' && one.length > 0) {
+            tags.push(one);
+          }
+        }
+      } catch (err) {
+        tags = [];
+      }
       const a: Account = {
         id: rs.getLong(iId),
         account: rs.getString(iAcc),
@@ -426,7 +460,9 @@ export class Db {
         note: rs.getString(iNote),
         sold: rs.getLong(iSold) === 1,
         createdAt: rs.getLong(iCreat),
-        logs: logs
+        logs: logs,
+        cat: rs.getString(iCat),
+        tags: tags
       };
       list.push(a);
     }

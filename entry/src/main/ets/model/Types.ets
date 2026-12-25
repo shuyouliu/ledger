@@ -147,6 +147,8 @@ export interface Account {
   sold: boolean;     // 卖状态：true=已卖(是) false=未卖(否)
   createdAt: number;
   logs: AccountLog[];
+  cat?: string;      // 账号分类，可空
+  tags?: string[];   // 账号标签
 }
 
 /** 账号批量导入结果 */
@@ -159,6 +161,24 @@ export interface ImportAccountsResult {
 export function entryTags(e: Entry): string[] {
   const t: string[] | undefined = e.tags;
   if (t === undefined) {
+    return [];
+  }
+  return t;
+}
+
+/** 取一个账号的分类，老数据没有这个字段时返回空串 */
+export function accountCat(a: Account): string {
+  const c: string | undefined = a.cat;
+  if (c === undefined || c === null) {
+    return '';
+  }
+  return c;
+}
+
+/** 取一个账号的标签，老数据返回空数组 */
+export function accountTags(a: Account): string[] {
+  const t: string[] | undefined = a.tags;
+  if (t === undefined || t === null) {
     return [];
   }
   return t;
