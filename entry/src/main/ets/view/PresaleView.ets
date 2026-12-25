@@ -236,12 +236,20 @@ export struct PresaleView {
                 .fontColor(COL_SUB)
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1)
             }
           }
-          Text('待收 ¥' + fmtMoneyGroup(p.pending) + ' · 已收 ¥' + fmtMoneyGroup(p.received) +
-            (p.nextDue > 0 ? (' · 最近 ' + fmtIsoDate(p.nextDue)) : ''))
+          Text('待收 ¥' + fmtMoneyGroup(p.pending) + (p.received > 0 ? (' · 已收 ¥' + fmtMoneyGroup(p.received)) : ''))
             .fontSize(FONT_SUB)
             .fontColor(COL_SUB)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          if (p.nextDue > 0) {
+            Text('最近 ' + fmtIsoDate(p.nextDue))
+              .fontSize(FONT_SUB - 1)
+              .fontColor(COL_SUB)
+              .maxLines(1)
+          }
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
