@@ -140,6 +140,18 @@ export class Db {
       'PRIMARY KEY (name, spec))');
     st.executeSync('CREATE INDEX IF NOT EXISTS idx_bills_date ON bills (date)');
     Db.migrateBills(st);
+    // 预收款：一张「预收单」下挂若干期，每期单独到账
+    st.executeSync('CREATE TABLE IF NOT EXISTS presales (' +
+      'id INTEGER PRIMARY KEY AUTOINCREMENT, customer TEXT NOT NULL DEFAULT \'\', ' +
+      'note TEXT NOT NULL DEFAULT \'\', member TEXT NOT NULL DEFAULT \'\', ' +
+      'created INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL DEFAULT 0)');
+    // 每期：state 为 pending 待收 / received 已收 / void 作废；
+    // 已收时 entry_id 指向自动生成的那条收入流水，撤销时按它删回去
+    st.executeSync('CREATE TABLE IF NOT EXISTS presale_items (' +
+      'presale_id INTEGER NOT NULL, seq INTEGER NOT NULL DEFAULT 1, ' +
+      'due INTEGER NOT NULL DEFAULT 0, cents INTEGER NOT NULL DEFAULT 0, ' +
+      'state TEXT NOT NULL DEFAULT \'pending\', entry_id INTEGER NOT NULL DEFAULT 0, ' +
+      'PRIMARY KEY (presale_id, seq))');
   }
 
   /** 老库补列：CREATE TABLE IF NOT EXISTS 不会给已有表加字段，这里逐列补一次，已存在就跳过 */

@@ -5,6 +5,7 @@ import { StatsView } from '../view/StatsView';
 import { MaintainView } from '../view/MaintainView';
 import { AccountView } from '../view/AccountView';
 import { BillView } from '../view/BillView';
+import { PresaleView } from '../view/PresaleView';
 import { EditSheet } from '../view/EditSheet';
 import { CategorySheet } from '../view/CategorySheet';
 import {
@@ -130,6 +131,17 @@ struct Index {
           .tabBar(this.TabBarItem('统计', 1))
 
           TabContent() {
+            PresaleView({
+              member: this.scope,
+              dataTick: this.dataTick,
+              onDataChanged: () => {
+                this.refreshData();
+              }
+            })
+          }
+          .tabBar(this.TabBarItem('预收', 2))
+
+          TabContent() {
             MaintainView({
               entries: $entries,
               cats: $cats,
@@ -147,17 +159,17 @@ struct Index {
               }
             })
           }
-          .tabBar(this.TabBarItem('维护', 2))
+          .tabBar(this.TabBarItem('维护', 3))
 
           TabContent() {
             AccountView({ dataTick: this.dataTick })
           }
-          .tabBar(this.TabBarItem('账号', 3))
+          .tabBar(this.TabBarItem('账号', 4))
 
           TabContent() {
             BillView({})
           }
-          .tabBar(this.TabBarItem('开单', 4))
+          .tabBar(this.TabBarItem('开单', 5))
         }
         .barHeight(50)
         .onChange((i: number) => {
