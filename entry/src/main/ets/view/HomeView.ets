@@ -397,19 +397,13 @@ export struct HomeView {
   /** 复制出去的文本：一行一笔，末行合计 */
   private sumText(): string {
     const list: Entry[] = this.pickedEntries();
-    let s: string = '小计 · ' + (this.range === 'month' ? this.currentMonth() : '全部') +
-      ' · ' + list.length.toString() + ' 笔\n';
+    // 只要日期、备注、金额，贴到聊天里一眼能对上账
+    let s: string = '';
     for (let i = 0; i < list.length; i++) {
       const e: Entry = list[i];
-      s += fmtDay(e.ts) + ' ' + fmtTime(e.ts) + ' ' + this.kindLabel(e.kind);
-      if (e.cat.length > 0) {
-        s += ' ' + e.cat;
-      }
+      s += fmtDay(e.ts);
       if (e.note.length > 0) {
         s += ' ' + e.note;
-      }
-      if (this.tagText(e).length > 0) {
-        s += ' ' + this.tagText(e);
       }
       s += ' ' + fmtSigned(this.rowCents(e)) + '\n';
     }
