@@ -3,20 +3,27 @@
 > 同一款记账 App 的 **Android 原生版**（Kotlin + Compose），数据存在手机本地，不联网。
 > 鸿蒙版已上架华为应用市场，搜索「阿三记账本」即可安装；本目录是安卓版的测试安装包。
 
-## 直接下载
+## 直接下载（最新 1.0.4）
 
 | 平台 | 地址 |
 | --- | --- |
-| GitHub | https://raw.githubusercontent.com/shuyouliu/ledger/main/dist/asan-ledger-android-1.0.0.apk |
-| Gitee（国内快） | https://gitee.com/shuyouliu/ledger/raw/master/dist/asan-ledger-android-1.0.0.apk |
+| Gitee（国内快，推荐） | https://gitee.com/shuyouliu/ledger/raw/master/dist/asan-ledger-android-1.0.4.apk |
+| GitHub | https://raw.githubusercontent.com/shuyouliu/ledger/main/dist/asan-ledger-android-1.0.4.apk |
 
 用**手机浏览器**打开上面的链接就会开始下载。微信内置浏览器不能下 APK，请复制到浏览器里打开。
 
-## 最新版本
+## 版本
 
 | 版本 | 文件 | 大小 | 说明 |
 | --- | --- | --- | --- |
+| **1.0.4** | `asan-ledger-android-1.0.4.apk` | 6.05 MB | 记账页汇总可折叠（余额 / 总余额 / 期初 / 本月收支）、账单收起压成一行、小计复制精简为「日期 + 备注 + 金额」 |
+| 1.0.3 / 1.0.2 | `asan-ledger-android-1.0.3.apk` 等 | 6.05 MB | 记账页小计：勾选账单求合计、复制明细 |
+| 1.0.1 | `asan-ledger-android-1.0.1.apk` | 6.01 MB | 账单标签：多条勾选打标签、统计页按标签筛选与汇总 |
 | 1.0.0 | `asan-ledger-android-1.0.0.apk` | 5.99 MB | 首个测试版：记账 / 统计 / 账号 / 开单 / 维护 |
+
+旧包都留在本目录，签名相同，可直接覆盖安装（降级需先卸载，卸载前导出备份）。
+
+> 与鸿蒙版的进度差：鸿蒙 1.0.10 的「删除二次确认 + 8 秒撤销 + 最近删除回收站 + 按天快照」尚未同步到安卓版。
 
 ## 界面
 
