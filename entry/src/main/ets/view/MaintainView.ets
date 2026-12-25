@@ -1,4 +1,5 @@
 import { Store, ArchiveResult } from '../model/Store';
+import { Db } from '../model/Db';
 import { BookInfo, Entry, MemberInfo, ViewScope } from '../model/Types';
 import { BillTpls } from '../model/BillTpl';
 import { capitalOf, memberBalance } from '../model/Stats';
@@ -358,6 +359,85 @@ export struct MaintainView {
       this.toast = '已清空全部数据，本机现在是一本空账目';
     }).catch((err: BusinessError) => {
       // 弹窗被系统拦截时不做任何操作
+    });
+  }
+
+  /**
+   * 整库换文件：换机、误删、重装后拿备份的 ledger.db 还原。
+   * 库文件被连接占着，所以先关连接、覆盖主库、清掉伴生 wal，再退出应用重新开库。
+   */
+  private confirmRestoreDb(): void {
+    promptAction.showDialog({
+      title: '用 .db 文件整体换库？',
+      message: '会用它完全替换本机数据库，包含流水、账号、单据、预收和店铺信息。\n替换后应用自动退出，重新打开即生效。',
+      buttons: [
+        { text: '取消', color: COL_SUB },
+        { text: '选文件', color: COL_ACCENT }
+      ]
+    }).then((res: promptAction.ShowDialogSuccessResponse) => {
+      if (res.index === 1) {
+        this.pickDbFromPhone();
+      }
+    }).catch((err: BusinessError) => {
+      // 弹窗被系统拦截时不做任何操作
+    });
+  }
+
+  private pickDbFromPhone(): void {
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    const documentPicker = new picker.DocumentViewPicker(ctx);
+    const opts = new picker.DocumentSelectOptions();
+    opts.selectMode = picker.DocumentSelectMode.FILE;
+    opts.fileSuffixFilters = ['数据库文件|.db'];
+    documentPicker.select(opts).then((uris: string[]) => {
+      if (uris.length === 0) {
+        return;
+      }
+      let dir: string = ctx.databaseDir + '/rdb';
+      try {
+        if (!fileIo.accessSync(dir)) {
+          dir = ctx.databaseDir + '/entry/rdb';
+        }
+      } catch (e) {
+        dir = ctx.databaseDir + '/entry/rdb';
+      }
+      const dst: string = dir + '/ledger.db';
+      Db.closeForRestore();
+      // 残留的 wal/shm 会在下次开库时把旧页盖回新库，必须先删
+      const extras: string[] = ['-wal', '-shm', '-dwr', '-compare'];
+      for (let i = 0; i < extras.length; i++) {
+        try {
+          fileIo.unlinkSync(dst + extras[i]);
+        } catch (e) {
+          // 本来就不存在
+        }
+      }
+      try {
+        const src = fileIo.openSync(uris[0], fileIo.OpenMode.READ_ONLY);
+        const size: number = fileIo.statSync(src.fd).size;
+        const buf: ArrayBuffer = new ArrayBuffer(size);
+        const read: number = fileIo.readSync(src.fd, buf);
+        fileIo.closeSync(src);
+        const out = fileIo.openSync(dst,
+          fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+        fileIo.writeSync(out.fd, buf.slice(0, read));
+        fileIo.fsyncSync(out.fd);
+        fileIo.closeSync(out);
+      } catch (e) {
+        this.toast = '换库失败：' + (e as BusinessError).message;
+        return;
+      }
+      promptAction.showDialog({
+        title: '换库完成',
+        message: '请重新打开应用，数据将从新库读取。',
+        buttons: [{ text: '知道了', color: COL_ACCENT }]
+      }).then((res: promptAction.ShowDialogSuccessResponse) => {
+        ctx.terminateSelf();
+      }).catch((err: BusinessError) => {
+        ctx.terminateSelf();
+      });
+    }).catch((err: BusinessError) => {
+      this.toast = '已取消';
     });
   }
 
@@ -770,6 +850,9 @@ export struct MaintainView {
           }, false)
           this.ActionRow('从手机导入', '选备份 JSON 导入全部账目，会覆盖本机现有数据', () => {
             this.confirmImport();
+          }, false)
+          this.ActionRow('从 .db 文件恢复数据库', '选整库备份文件还原，含单据、预收和店铺信息；换机或重装后用', () => {
+            this.confirmRestoreDb();
           }, false)
           this.ActionRow('清空全部数据', '删除全部账目、合伙人和账号密码，换手机前用', () => {
             this.confirmClearAll();

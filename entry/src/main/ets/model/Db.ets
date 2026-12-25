@@ -59,6 +59,25 @@ export class Db {
     return Db.failed;
   }
 
+  /**
+   * 换库前先断开连接：库里存着恢复用的整份数据文件，
+   * 不关连接直接覆盖文件会被占用，而且进程内的旧句柄会继续读旧页。
+   * 调用方随后应重启应用，让数据层重新开库读新文件。
+   */
+  static closeForRestore(): void {
+    const st: relationalStore.RdbStore | null = Db.store;
+    Db.store = null;
+    Db.failed = false;
+    Db.sigs.clear();
+    if (st !== null) {
+      try {
+        st.close();
+      } catch (e) {
+        // 已经关掉或未就绪，忽略
+      }
+    }
+  }
+
   /** 开库并建表；调用方不 await，就绪后通过回调通知 Store */
   static async open(ctx: common.Context): Promise<boolean> {
     if (Db.store !== null) {
