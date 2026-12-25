@@ -58,6 +58,8 @@ export struct HomeView {
   @State sumMode: boolean = false;
   /** 小计操作条下面的提示（复制成功等） */
   @State sumHint: string = '';
+  // 顶部统计与行内时间/标签共用一个展开开关，平时收起省空间
+  @State expanded: boolean = false;
   onEdit: (e: Entry) => void = () => {
   };
   /** 本地账目变更后通知父级刷新数据版本号 */
@@ -638,55 +640,64 @@ export struct HomeView {
       Column() {
       // ---- 本月汇总 ----
       Column() {
+        // 收起时只留一条：账目名 + 展开箭头，省出整块统计的空间
         Row() {
           Text('账目 · ' + (this.bookName.length > 0 ? this.bookName : Store.currentBookName()))
             .fontSize(11)
             .fontColor(COL_SUB)
             .layoutWeight(1)
-          Text('维护页可切换')
-            .fontSize(11)
-            .fontColor(COL_SUB)
+          Text(this.expanded ? '收起 ▴' : '余额 ▾')
+            .fontSize(FONT_SUB)
+            .fontColor(COL_ACCENT)
+            .padding({ left: 10, right: 0, top: 4, bottom: 4 })
+            .onClick(() => {
+              this.expanded = !this.expanded;
+            })
         }
         .width('100%')
-        .margin({ bottom: 6 })
 
-        Row() {
-          Column() {
-            Text(this.scopeName())
-              .fontSize(FONT_SUB)
-              .fontColor(COL_SUB)
-            Text(fmtPlain(this.myBalance()))
-              .fontSize(30)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.myBalance() >= 0 ? COL_TEXT : COL_EXPENSE)
-              .margin({ top: 2 })
+        if (this.expanded) {
+          Row() {
+            Column() {
+              Text(this.scopeName())
+                .fontSize(FONT_SUB)
+                .fontColor(COL_SUB)
+              Text(fmtPlain(this.myBalance()))
+                .fontSize(30)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.myBalance() >= 0 ? COL_TEXT : COL_EXPENSE)
+                .margin({ top: 2 })
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+
+            Column() {
+              Text(this.scope === SCOPE_ALL ? '累计出资' : '总余额')
+                .fontSize(FONT_SUB)
+                .fontColor(COL_SUB)
+              Text(fmtPlain(this.scope === SCOPE_ALL ? capitalTotal(this.entries) : this.totalBalance()))
+                .fontSize(FONT_BODY + 4)
+                .fontColor(this.scope === SCOPE_ALL
+                  ? COL_INCOME
+                  : (this.totalBalance() >= 0 ? COL_TEXT : COL_EXPENSE))
+                .margin({ top: 2 })
+            }
+            .alignItems(HorizontalAlign.End)
           }
-          .alignItems(HorizontalAlign.Start)
-          .layoutWeight(1)
+          .width('100%')
+          .margin({ top: 8 })
 
-          Column() {
-            Text(this.scope === SCOPE_ALL ? '累计出资' : '总余额')
-              .fontSize(FONT_SUB)
-              .fontColor(COL_SUB)
-            Text(fmtPlain(this.scope === SCOPE_ALL ? capitalTotal(this.entries) : this.totalBalance()))
-              .fontSize(FONT_BODY + 4)
-              .fontColor(COL_INCOME)
-              .margin({ top: 2 })
+          Row() {
+            SumCell({ label: '期初余额', value: fmtPlain(Math.abs(this.opening())), color: COL_TEXT, valueSize: FONT_BODY + 2 })
+            SumCell({ label: '本月收入', value: fmtPlain(Math.abs(this.monthSum().income)), color: COL_INCOME, valueSize: FONT_BODY + 2 })
+            SumCell({ label: '本月支出', value: fmtPlain(Math.abs(this.monthSum().expense)), color: COL_EXPENSE, valueSize: FONT_BODY + 2 })
           }
-          .alignItems(HorizontalAlign.End)
+          .width('100%')
+          .margin({ top: 12 })
         }
-        .width('100%')
-
-        Row() {
-          SumCell({ label: '期初余额', value: fmtPlain(Math.abs(this.opening())), color: COL_TEXT, valueSize: FONT_BODY + 2 })
-          SumCell({ label: '本月收入', value: fmtPlain(Math.abs(this.monthSum().income)), color: COL_INCOME, valueSize: FONT_BODY + 2 })
-          SumCell({ label: '本月支出', value: fmtPlain(Math.abs(this.monthSum().expense)), color: COL_EXPENSE, valueSize: FONT_BODY + 2 })
-        }
-        .width('100%')
-        .margin({ top: 12 })
       }
       .width('100%')
-      .padding({ left: PAD + 2, right: PAD + 2, top: 16, bottom: 14 })
+      .padding({ left: PAD + 2, right: PAD + 2, top: 12, bottom: this.expanded ? 14 : 10 })
       .backgroundColor(COL_CARD)
       .borderRadius(RADIUS)
       .margin({ left: PAD, right: PAD, top: 12 })
@@ -950,22 +961,24 @@ export struct HomeView {
                   }
                   .width('100%')
 
-                  Row() {
-                    Text(fmtTime(row.entry.ts))
-                      .fontSize(FONT_SUB)
-                      .fontColor(COL_SUB)
-                    if (this.tagText(row.entry).length > 0) {
-                      Text(this.tagText(row.entry))
+                  if (this.expanded) {
+                    Row() {
+                      Text(fmtTime(row.entry.ts))
                         .fontSize(FONT_SUB)
-                        .fontColor(COL_ACCENT)
-                        .maxLines(1)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        .margin({ left: 8 })
-                        .layoutWeight(1)
+                        .fontColor(COL_SUB)
+                      if (this.tagText(row.entry).length > 0) {
+                        Text(this.tagText(row.entry))
+                          .fontSize(FONT_SUB)
+                          .fontColor(COL_ACCENT)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .margin({ left: 8 })
+                          .layoutWeight(1)
+                      }
                     }
+                    .width('100%')
+                    .margin({ top: 4 })
                   }
-                  .width('100%')
-                  .margin({ top: 4 })
                 }
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1)
@@ -977,7 +990,7 @@ export struct HomeView {
                   .margin({ left: 8 })
               }
               .width('100%')
-              .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+              .padding({ left: 14, right: 14, top: 10, bottom: 10 })
               .backgroundColor(COL_CARD)
               .borderRadius(RADIUS)
               .onClick(() => {
